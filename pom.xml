@@ -1,0 +1,259 @@
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+  xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>org.jgroups</groupId>
+  <artifactId>jgroups-compatibility-test</artifactId>
+  <version>1.0.0.Final-SNAPSHOT</version>
+  <packaging>jar</packaging>
+
+  <name>jgroups-compatibility-test</name>
+  <url>https://github.com/jgroups-extras/jgroups-compatibility-test</url>
+  <description>Harness and test suite for JGroups version compatibility</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.source>25</maven.compiler.source>
+    <maven.compiler.target>25</maven.compiler.target>
+    <maven.compiler.release>25</maven.compiler.release>
+
+    <!-- Dependencies versions -->
+    <jgroups.version>5.5.8.Final</jgroups.version>
+    <log4j.version>2.26.1</log4j.version>
+    <testng.version>7.12.0</testng.version>
+
+    <!-- Versions under test. Override with desired versions, if needed. -->
+    <jgroups.cluster.from>5.5.0</jgroups.cluster.from>
+    <jgroups.cluster.to>${jgroups.version}</jgroups.cluster.to>
+
+    <!-- Test properties -->
+    <jgroups.tests.jvmargs>
+      -Dlog4j.configurationFile=${project.build.testOutputDirectory}/log4j2.xml
+      -Djava.net.preferIPv4Stack=true
+    </jgroups.tests.jvmargs>
+    <argLine>${jgroups.tests.jvmargs}</argLine>
+
+    <!-- Code quality red tape. -->
+    <version.puppycrawl>14.4.0</version.puppycrawl>
+
+    <!-- Plugins -->
+    <version.checkstyle.plugin>3.6.0</version.checkstyle.plugin>
+    <version.clean.plugin>3.5.0</version.clean.plugin>
+    <version.compiler.plugin>3.16.0</version.compiler.plugin>
+    <version.enforcer.plugin>3.7.0</version.enforcer.plugin>
+    <version.install.plugin>3.2.0</version.install.plugin>
+    <version.jar.plugin>3.5.1</version.jar.plugin>
+    <version.resources.plugin>3.5.0</version.resources.plugin>
+    <version.surefire.plugin>3.6.1</version.surefire.plugin>
+    <version.dependency.plugin>3.11.0</version.dependency.plugin>
+  </properties>
+
+  <organization>
+    <name>JBoss, IBM</name>
+    <url>https://www.jboss.org</url>
+  </organization>
+
+  <developers>
+    <developer>
+      <name>José Bolina</name>
+      <email>jose@infinispan.com</email>
+      <organization>IBM</organization>
+      <organizationUrl>https://www.ibm.com</organizationUrl>
+    </developer>
+  </developers>
+
+  <licenses>
+    <license>
+      <name>Apache License 2.0</name>
+      <url>https://www.apache.org/licenses/LICENSE-2.0.txt</url>
+    </license>
+  </licenses>
+
+  <scm>
+    <connection>scm:git:git://github.com/jgroups-extras/jgroups-compatibility-test.git</connection>
+    <developerConnection>scm:git:ssh://git@github.com/jgroups-extras/jgroups-compatibility-test.git</developerConnection>
+    <url>https://github.com/jgroups-extras/jgroups-compatibility-test</url>
+    <tag>HEAD</tag>
+  </scm>
+
+  <issueManagement>
+    <system>GitHub</system>
+    <url>https://github.com/jgroups-extras/jgroups-compatibility-test/issues</url>
+  </issueManagement>
+
+  <dependencies>
+    <dependency>
+      <groupId>org.jgroups</groupId>
+      <artifactId>jgroups</artifactId>
+      <version>${jgroups.version}</version>
+    </dependency>
+
+    <!-- Compile scope: the harness puts the log4j jars on each node's classpath -->
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-api</artifactId>
+      <version>${log4j.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-core</artifactId>
+      <version>${log4j.version}</version>
+    </dependency>
+
+    <!-- Test dependencies -->
+    <dependency>
+      <groupId>org.testng</groupId>
+      <artifactId>testng</artifactId>
+      <version>${testng.version}</version>
+      <scope>test</scope>
+    </dependency>
+  </dependencies>
+
+  <build>
+    <pluginManagement>
+      <plugins>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-checkstyle-plugin</artifactId>
+          <version>${version.checkstyle.plugin}</version>
+          <dependencies>
+            <dependency>
+              <groupId>com.puppycrawl.tools</groupId>
+              <artifactId>checkstyle</artifactId>
+              <version>${version.puppycrawl}</version>
+            </dependency>
+          </dependencies>
+          <configuration>
+            <!-- Location is relative to the classpath -->
+            <configLocation>etc/checkstyle.xml</configLocation>
+            <consoleOutput>true</consoleOutput>
+            <failsOnError>true</failsOnError>
+            <violationSeverity>error</violationSeverity>
+            <includeTestSourceDirectory>true</includeTestSourceDirectory>
+            <sourceDirectories>
+              <sourceDirectory>${project.build.sourceDirectory}</sourceDirectory>
+            </sourceDirectories>
+            <linkXRef>false</linkXRef>
+          </configuration>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-clean-plugin</artifactId>
+          <version>${version.clean.plugin}</version>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-compiler-plugin</artifactId>
+          <version>${version.compiler.plugin}</version>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-enforcer-plugin</artifactId>
+          <version>${version.enforcer.plugin}</version>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-install-plugin</artifactId>
+          <version>${version.install.plugin}</version>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-jar-plugin</artifactId>
+          <version>${version.jar.plugin}</version>
+          <configuration>
+            <archive>
+              <manifest>
+                <addDefaultImplementationEntries>true</addDefaultImplementationEntries>
+                <addDefaultSpecificationEntries>true</addDefaultSpecificationEntries>
+              </manifest>
+            </archive>
+          </configuration>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-resources-plugin</artifactId>
+          <version>${version.resources.plugin}</version>
+        </plugin>
+
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <version>${version.surefire.plugin}</version>
+        </plugin>
+
+        <!-- Pinned for "mvn dependency:get", which fetches releases into the local repository -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-dependency-plugin</artifactId>
+          <version>${version.dependency.plugin}</version>
+        </plugin>
+      </plugins>
+    </pluginManagement>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-checkstyle-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>checkstyle</id>
+            <phase>validate</phase>
+            <goals>
+              <goal>check</goal>
+            </goals>
+          </execution>
+        </executions>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>enforce-java</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+          </execution>
+        </executions>
+        <configuration>
+          <rules>
+            <requireJavaVersion>
+              <!-- require JDK 25 to run the build -->
+              <version>[25,)</version>
+            </requireJavaVersion>
+            <requireMavenVersion>
+              <version>3.6.3</version>
+            </requireMavenVersion>
+          </rules>
+        </configuration>
+      </plugin>
+
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-surefire-plugin</artifactId>
+        <configuration>
+          <!-- Nodes bind fixed TCP and JMX ports, so test classes never run in parallel -->
+          <forkCount>1</forkCount>
+          <reuseForks>true</reuseForks>
+          <useFile>false</useFile>
+          <trimStackTrace>false</trimStackTrace>
+          <systemPropertyVariables>
+            <jgroups.cluster.from>${jgroups.cluster.from}</jgroups.cluster.from>
+            <jgroups.cluster.to>${jgroups.cluster.to}</jgroups.cluster.to>
+            <maven.repo.local>${settings.localRepository}</maven.repo.local>
+          </systemPropertyVariables>
+          <argLine>${argLine}</argLine>
+          <!-- Disable modular classpath -->
+          <useModulePath>false</useModulePath>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+</project>
