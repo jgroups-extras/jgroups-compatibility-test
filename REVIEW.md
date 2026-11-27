@@ -18,8 +18,8 @@ from running on a version it claims to run on. Style, naming and refactoring sug
   harness's own JGroups dependency on a node, or resolve a version spec to a different jar than the one named.
 - **Node lifecycle.** Every forked node is stopped when a test ends, also on failure. Flag leaked processes,
   port clashes between tests, and logs that mix runs.
-- **Workflows.** Flag a source build installed into the local repository instead of passed as a jar, a pair
-  saved as tested when its suite never ran, and workflow inputs expanded with `${{ }}` inside `run:` instead of
+- **Workflows.** Flag a source build installed into the local repository instead of passed as a jar, a pair job
+  that downloads instead of running offline, a pair saved as tested when its suite never ran, and workflow inputs expanded with `${{ }}` inside `run:` instead of
   passed through `env:`.
 - **General harness API.** New driver or builder methods must serve more than one scenario. A method added for a
   single test belongs in the test or in an operation.

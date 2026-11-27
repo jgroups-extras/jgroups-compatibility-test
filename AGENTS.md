@@ -36,8 +36,9 @@ Releases are not downloaded. Fetch a missing one first with
 Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 
 ## Continuous integration
-Every workflow runs a pair through the reusable workflow `run-pair.yml`. A release spec is fetched and an
-`owner/repo:ref` spec is built by `.github/actions/build-jgroups`.
+Each workflow has one `prepare` job (`.github/actions/prepare-pairs`), the only job that downloads: it fetches every
+release, builds every `owner/repo:ref` once and saves the Maven repository. The pair jobs (`run-pair.yml`) run Maven
+offline, because parallel jobs downloading from Maven Central get throttled.
 - `ci.yml` -- every push to `main` and every PR: checkstyle and the default pair.
 - `release-pairs.yml` -- every release pair i < j, only when `src/**`, `pom.xml` or `.github/**` change. A pair of
   releases only changes result when the tests change.

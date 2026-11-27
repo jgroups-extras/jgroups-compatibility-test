@@ -20,12 +20,15 @@ defaults:
     shell: bash
 
 jobs:
-  plan:
-    name: List the release pairs
+  prepare:
+    name: Prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
-      pairs: ${{ steps.pairs.outputs.pairs }}
+      pairs: ${{ steps.prepare.outputs.pairs }}
+      specs: ${{ steps.prepare.outputs.specs }}
+      cache-key: ${{ steps.prepare.outputs.cache-key }}
+      jars: ${{ steps.prepare.outputs.jars }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,25 +36,34 @@ jobs:
           persist-credentials: false
 
       - name: List every pair i < j
-        id: pairs
+        id: plan
         run: |
           PAIRS=$(.github/scripts/jgroups-releases.sh \
             | jq -Rsc 'split("\n") | map(select(length > 0)) | . as $r
                        | [range(0; length) as $i | range($i + 1; length) as $j | {from: $r[$i], to: $r[$j]}]')
           echo "pairs=$PAIRS" >> "$GITHUB_OUTPUT"
 
-  # No matrix expression in the name: GitHub appends the values, e.g. "Pair (5.5.0, 5.5.1)"
+      - name: Prepare the pairs
+        id: prepare
+        uses: ./.github/actions/prepare-pairs
+        with:
+          pairs: ${{ steps.plan.outputs.pairs }}
+
+  # No matrix expression in the name: GitHub appends the pair, e.g. "Pair (5.5.0 -> 5.5.1)"
   pair:
     name: Pair
-    needs: plan
+    needs: prepare
     permissions:
       contents: read
       checks: write # run-pair.yml reports failed tests as a check run
     strategy:
       fail-fast: false
       matrix:
-        include: ${{ fromJSON(needs.plan.outputs.pairs) }}
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
     uses: ./.github/workflows/run-pair.yml
     with:
-      from: ${{ matrix.from }}
-      to: ${{ matrix.to }}
+      name: ${{ matrix.pair }}
+      from: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].from }}
+      to: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].to }}
+      cache-key: ${{ needs.prepare.outputs.cache-key }}
+      jars: ${{ needs.prepare.outputs.jars }}

@@ -31,16 +31,19 @@ env:
   JGROUPS_REPOSITORY: belaban/JGroups
 
 jobs:
-  plan:
-    name: Plan the pairs
+  prepare:
+    name: Prepare
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Builds up to two JGroups branches
+    timeout-minutes: 30
     permissions:
       contents: read
       actions: read # gh cache list, for the nightly skip
     outputs:
-      pairs: ${{ steps.pairs.outputs.pairs }}
-      specs: ${{ steps.pairs.outputs.specs }}
+      pairs: ${{ steps.prepare.outputs.pairs }}
+      specs: ${{ steps.prepare.outputs.specs }}
+      cache-key: ${{ steps.prepare.outputs.cache-key }}
+      jars: ${{ steps.prepare.outputs.jars }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -48,7 +51,7 @@ jobs:
           persist-credentials: false
 
       - name: Plan the pairs
-        id: pairs
+        id: plan
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -113,30 +116,38 @@ jobs:
             } > entries.jsonl
           fi
 
-          # The matrix holds only the labels, so the job name shows the pair and not the SHAs and key.
-          # The specs are looked up by label
-          PAIRS=$(jq -sc 'map(.name)' entries.jsonl)
-          SPECS=$(jq -sc 'map({key: .name, value: {from, to, key}}) | from_entries' entries.jsonl)
+          PAIRS=$(jq -sc . entries.jsonl)
           echo "Planned: $PAIRS"
           echo "pairs=$PAIRS" >> "$GITHUB_OUTPUT"
-          echo "specs=$SPECS" >> "$GITHUB_OUTPUT"
 
-  # No matrix expression in the name: GitHub appends the label, e.g. "Pair (5.5.0 -> master@1a2b3c4)"
+      - name: Prepare the pairs
+        id: prepare
+        uses: ./.github/actions/prepare-pairs
+        with:
+          pairs: ${{ steps.plan.outputs.pairs }}
+
+  # The matrix holds only the pair names, so the job name shows the pair and not the SHAs and key:
+  # GitHub appends it, e.g. "Pair (5.5.0 -> master@1a2b3c4)". The rest is looked up by name
   pair:
     name: Pair
-    needs: plan
+    needs: prepare
     permissions:
       contents: read
       checks: write # run-pair.yml reports failed tests as a check run
     # A matrix cannot be empty: nothing moved since the last nightly
-    if: needs.plan.outputs.pairs != '[]'
+    if: needs.prepare.outputs.pairs != '[]'
     strategy:
       fail-fast: false
       matrix:
-        pair: ${{ fromJSON(needs.plan.outputs.pairs) }}
+        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
     uses: ./.github/workflows/run-pair.yml
     with:
-      from: ${{ fromJSON(needs.plan.outputs.specs)[matrix.pair].from }}
-      to: ${{ fromJSON(needs.plan.outputs.specs)[matrix.pair].to }}
+      name: ${{ matrix.pair }}
+      from: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].from }}
+      to: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].to }}
+      from-commit: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].fromCommit }}
+      to-commit: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].toCommit }}
+      cache-key: ${{ needs.prepare.outputs.cache-key }}
+      jars: ${{ needs.prepare.outputs.jars }}
       test: ${{ inputs.test }}
-      key: ${{ fromJSON(needs.plan.outputs.specs)[matrix.pair].key }}
+      key: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].key }}
