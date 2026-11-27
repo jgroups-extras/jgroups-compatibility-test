@@ -27,9 +27,11 @@
     <jgroups.cluster.to>${jgroups.version}</jgroups.cluster.to>
 
     <!-- Test properties -->
+    <jgroups.log.level>INFO</jgroups.log.level>
     <jgroups.tests.jvmargs>
       -Dlog4j.configurationFile=${project.build.testOutputDirectory}/log4j2.xml
       -Djava.net.preferIPv4Stack=true
+      -Djgroups.log.level=${jgroups.log.level}
     </jgroups.tests.jvmargs>
     <argLine>${jgroups.tests.jvmargs}</argLine>
 

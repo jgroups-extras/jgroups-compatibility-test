@@ -231,9 +231,8 @@ final class ForkedNode implements JGroupsNodeDriver {
         command.add("-Djgroups.cluster.initial_hosts=" + cluster.initialHosts());
 
         // Insert and load logging configuration.
-        String logConfiguration = System.getProperty("log4j.configurationFile");
-        if (logConfiguration != null && !logConfiguration.isBlank())
-            command.add("-Dlog4j.configurationFile=" + logConfiguration);
+        addPropertyIfSet(command, "log4j.configurationFile");
+        addPropertyIfSet(command, "jgroups.log.level");
 
         // JMX on loopback without authentication.
         // The test JVM is the only client.
@@ -254,6 +253,22 @@ final class ForkedNode implements JGroupsNodeDriver {
                 .redirectErrorStream(true)
                 .redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()))
                 .start();
+    }
+
+    /**
+     * Passes a system property of the test JVM on to the node, when it is set.
+     * <p>
+     * The node runs in its own JVM, so the logging configuration and the properties it reads must be given to it
+     * explicitly.
+     * </p>
+     *
+     * @param command the command that forks the node.
+     * @param property the system property to pass on.
+     */
+    private static void addPropertyIfSet(List<String> command, String property) {
+        String value = System.getProperty(property);
+        if (value != null && !value.isBlank())
+            command.add("-D" + property + "=" + value);
     }
 
     /**

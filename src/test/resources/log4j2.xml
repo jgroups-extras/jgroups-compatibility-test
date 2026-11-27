@@ -7,7 +7,7 @@
     </Appenders>
 
     <Loggers>
-        <Logger name="org.jgroups" level="INFO"/>
+        <Logger name="org.jgroups" level="${sys:jgroups.log.level:-INFO}"/>
 
         <Root level="WARN">
             <AppenderRef ref="STDOUT"/>

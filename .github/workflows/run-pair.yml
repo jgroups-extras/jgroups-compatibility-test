@@ -37,6 +37,9 @@ jobs:
   run:
     name: Run
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: write # the test report check run
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -92,9 +95,11 @@ jobs:
           TO: ${{ steps.to.outputs.value }}
           TEST: ${{ inputs.test }}
         run: |
+          # DEBUG, so the node logs of a failed run hold enough to find out why
           mvn --batch-mode --no-transfer-progress test \
             -Djgroups.cluster.from="$FROM" \
             -Djgroups.cluster.to="$TO" \
+            -Djgroups.log.level=DEBUG \
             ${TEST:+-Dtest="$TEST"}
 
       - name: Write the pair to the job summary
@@ -118,12 +123,13 @@ jobs:
             fi
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Each failed test becomes an annotation (message and stack trace) on the run page, named after the job
+      # A check run per pair: each failed test with its message and the stack trace from the test JVM
       - name: Report the failed tests
         if: failure() && hashFiles('target/surefire-reports/TEST-*.xml') != ''
         uses: ScalableCapital/action-surefire-report@4004a71652495d6ed111f5b717c2cf9aa0f37627 # v2
         with:
-          report_mode: workflow
+          report_mode: check-run
+          check_name: 'Report (${{ steps.pair.outputs.from }} -> ${{ steps.pair.outputs.to }})'
           report_paths: target/surefire-reports/TEST-*.xml
 
       - name: Keep the reports and node logs

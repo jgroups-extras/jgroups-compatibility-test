@@ -16,4 +16,7 @@ jobs:
   # Empty from and to: the pom defaults, the same pair a plain "mvn test" runs
   default-pair:
     name: Default pair
+    permissions:
+      contents: read
+      checks: write # run-pair.yml reports failed tests as a check run
     uses: ./.github/workflows/run-pair.yml

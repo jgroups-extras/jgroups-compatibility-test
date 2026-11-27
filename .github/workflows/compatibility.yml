@@ -125,6 +125,9 @@ jobs:
   pair:
     name: Pair
     needs: plan
+    permissions:
+      contents: read
+      checks: write # run-pair.yml reports failed tests as a check run
     # A matrix cannot be empty: nothing moved since the last nightly
     if: needs.plan.outputs.pairs != '[]'
     strategy:

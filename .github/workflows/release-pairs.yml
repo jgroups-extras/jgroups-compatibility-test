@@ -44,6 +44,9 @@ jobs:
   pair:
     name: Pair
     needs: plan
+    permissions:
+      contents: read
+      checks: write # run-pair.yml reports failed tests as a check run
     strategy:
       fail-fast: false
       matrix:
