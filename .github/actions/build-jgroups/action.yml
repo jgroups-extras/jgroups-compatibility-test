@@ -1,0 +1,106 @@
+name: Build JGroups
+author: José Bolina
+description: >-
+  Turns a version spec into the value for `-Djgroups.cluster.from` and `-Djgroups.cluster.to`.
+  A release is fetched into the local Maven repository.
+  A source (owner/repo:ref) is built and its jar is passed by path.
+
+inputs:
+  spec:
+    description: 'A release (5.5.8, 5.5.8.Final) or a source to build (owner/repo:ref)'
+    required: true
+  side:
+    description: 'The side of the pair, from or to. Keeps the two builds of a pair apart.'
+    required: true
+
+outputs:
+  value:
+    description: 'The value for the system property: the release, or the absolute path of the built jar'
+    value: ${{ steps.parse.outputs.kind == 'release' && steps.release.outputs.value || steps.build.outputs.value }}
+  sha:
+    description: 'The commit that was built, empty for a release'
+    value: ${{ steps.build.outputs.sha }}
+
+runs:
+  using: composite
+  steps:
+    - name: Parse the version spec
+      id: parse
+      shell: bash
+      env:
+        SPEC: ${{ inputs.spec }}
+        SIDE: ${{ inputs.side }}
+      run: |
+        if [[ "$SIDE" != "from" && "$SIDE" != "to" ]]; then
+          echo "::error::side must be 'from' or 'to', got '$SIDE'"
+          exit 1
+        fi
+
+        if [[ "$SPEC" =~ ^[0-9]+\.[0-9]+\.[0-9]+(\.[A-Za-z0-9-]+)?$ ]]; then
+          echo "kind=release" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        if [[ "$SPEC" =~ ^([A-Za-z0-9-]+/[A-Za-z0-9._-]+):([A-Za-z0-9._/-]+)$ ]]; then
+          echo "kind=source" >> "$GITHUB_OUTPUT"
+          echo "repository=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "ref=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+
+        echo "::error::'$SPEC' is neither a release (5.5.8) nor a source (owner/repo:ref)"
+        exit 1
+
+    - name: Fetch the release
+      id: release
+      if: steps.parse.outputs.kind == 'release'
+      shell: bash
+      env:
+        SPEC: ${{ inputs.spec }}
+      run: |
+        # Same rule as JGroupsVersion: a version without a qualifier means the .Final release
+        if [[ "$SPEC" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+          VERSION="$SPEC.Final"
+        else
+          VERSION="$SPEC"
+        fi
+
+        # Runs in the harness checkout, so the dependency plugin version pinned in its pom is used
+        mvn --batch-mode --no-transfer-progress dependency:get -Dartifact="org.jgroups:jgroups:$VERSION" -Dtransitive=false
+        echo "value=$VERSION" >> "$GITHUB_OUTPUT"
+
+    - name: Check out the source
+      if: steps.parse.outputs.kind == 'source'
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      with:
+        repository: ${{ steps.parse.outputs.repository }}
+        ref: ${{ steps.parse.outputs.ref }}
+        path: jgroups-source/${{ inputs.side }}
+        persist-credentials: false
+
+    - name: Build the source
+      id: build
+      if: steps.parse.outputs.kind == 'source'
+      shell: bash
+      env:
+        SIDE: ${{ inputs.side }}
+      run: |
+        SOURCE="$GITHUB_WORKSPACE/jgroups-source/$SIDE"
+
+        # package, never install: a snapshot in the local repository could be overwritten by the
+        # other side of the pair, or restored stale from the Maven cache
+        mvn --batch-mode --no-transfer-progress -f "$SOURCE/pom.xml" package -Dmaven.test.skip=true
+
+        JARS=("$SOURCE"/target/jgroups-*.jar)
+        if [[ ${#JARS[@]} -ne 1 || ! -f "${JARS[0]}" ]]; then
+          echo "::error::Expected one jar in $SOURCE/target, found: ${JARS[*]}"
+          exit 1
+        fi
+
+        # One directory per side keeps the jar name, which the harness shows as the version
+        TARGET="$GITHUB_WORKSPACE/target/jgroups/$SIDE"
+        mkdir -p "$TARGET"
+        cp "${JARS[0]}" "$TARGET/"
+
+        echo "value=$TARGET/$(basename "${JARS[0]}")" >> "$GITHUB_OUTPUT"
+        echo "sha=$(git -C "$SOURCE" rev-parse HEAD)" >> "$GITHUB_OUTPUT"

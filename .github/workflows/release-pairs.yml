@@ -1,0 +1,54 @@
+name: Release pairs
+
+# A pair of two releases only changes result when the tests change, so the table runs only then
+on:
+  push:
+    branches: [ main ]
+    paths: [ 'src/**', 'pom.xml', '.github/**' ]
+  pull_request:
+    paths: [ 'src/**', 'pom.xml', '.github/**' ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    name: List the release pairs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      pairs: ${{ steps.pairs.outputs.pairs }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: List every pair i < j
+        id: pairs
+        run: |
+          PAIRS=$(.github/scripts/jgroups-releases.sh \
+            | jq -Rsc 'split("\n") | map(select(length > 0)) | . as $r
+                       | [range(0; length) as $i | range($i + 1; length) as $j | {from: $r[$i], to: $r[$j]}]')
+          echo "pairs=$PAIRS" >> "$GITHUB_OUTPUT"
+
+  # No matrix expression in the name: GitHub appends the values, e.g. "Pair (5.5.0, 5.5.1)"
+  pair:
+    name: Pair
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.pairs) }}
+    uses: ./.github/workflows/run-pair.yml
+    with:
+      from: ${{ matrix.from }}
+      to: ${{ matrix.to }}

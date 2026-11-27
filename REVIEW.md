@@ -18,12 +18,15 @@ from running on a version it claims to run on. Style, naming and refactoring sug
   harness's own JGroups dependency on a node, or resolve a version spec to a different jar than the one named.
 - **Node lifecycle.** Every forked node is stopped when a test ends, also on failure. Flag leaked processes,
   port clashes between tests, and logs that mix runs.
+- **Workflows.** Flag a source build installed into the local repository instead of passed as a jar, a pair
+  saved as tested when its suite never ran, and workflow inputs expanded with `${{ }}` inside `run:` instead of
+  passed through `env:`.
 - **General harness API.** New driver or builder methods must serve more than one scenario. A method added for a
   single test belongs in the test or in an operation.
 
 ## Documentation
-Check whether the change affects AGENTS.md: build and run commands, version spec forms, version ranges or
-conventions. If it does and the file was not updated, report it. This finding does not count toward the Nit cap.
+Check whether the change affects AGENTS.md: build and run commands, workflows, version spec forms, version
+ranges or conventions. If it does and the file was not updated, report it. This finding does not count toward the Nit cap.
 
 ## Cap the nits
 Report at most five Nits per review. If you found more, say "plus N similar items" in the summary.

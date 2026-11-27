@@ -35,6 +35,19 @@ Releases are not downloaded. Fetch a missing one first with
 
 Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 
+## Continuous integration
+Every workflow runs a pair through the reusable workflow `run-pair.yml`. A release spec is fetched and an
+`owner/repo:ref` spec is built by `.github/actions/build-jgroups`.
+- `ci.yml` -- every push to `main` and every PR: checkstyle and the default pair.
+- `release-pairs.yml` -- every release pair i < j, only when `src/**`, `pom.xml` or `.github/**` change. A pair of
+  releases only changes result when the tests change.
+- `compatibility.yml` -- nightly: every release against `belaban/JGroups` `master` and `5.5.x` HEAD, plus `5.5.x`
+  -> `master`. A pair is skipped until a side or the tests move. Run it by hand with `to` (a release or
+  `owner/repo:ref`) and, optionally, `from`. An empty `from` tests every older release.
+
+Built sources reach the harness as jar paths and are never installed: two builds can share a snapshot version.
+A failed test shows as an annotation on the run page. A red job without a test report never ran the suite.
+
 ## Versions
 - **Supported:** 5.5.0 and later. Patch and minor releases from 5.5.0 on must stay compatible with each other.
 - **Runnable:** releases with `-Djgroups.version.check` (5.2.23+ and 5.3.1+). Older known breaks are run there to
@@ -60,5 +73,5 @@ attributes present on the oldest runnable release.
 When reviewing pull requests, read and follow REVIEW.md.
 
 ## Maintaining AI context files
-When a change alters the layout, build commands, version ranges or conventions described here,
-update AGENTS.md and REVIEW.md in the same PR.
+When a change alters the layout, build commands, workflows, version ranges or conventions described here,
+update AGENTS.md and REVIEW.md in the same change.
