@@ -2,8 +2,8 @@
 # releases only changes result when the tests change, so the table runs only then.
 #
 # Flow:
-#   1. list: compiles the harness, which fills the Maven cache after a pom change so the pair jobs do not all
-#      download from Maven Central at once, then lists every pair of releases.
+#   1. list: compiles the harness and downloads every release once, and caches the Maven repository, so the pair
+#      jobs do not download from Maven Central. Then lists every pair of releases.
 #   2. pair: a matrix job per pair, each calling run-pair.yml.
 name: Release pairs
 
@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 15
     outputs:
       pairs: ${{ steps.pairs.outputs.pairs }}
+      maven-cache-key: ${{ steps.releases.outputs.releases-key }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -49,16 +50,35 @@ jobs:
       - name: Compile the harness
         run: mvn --batch-mode --no-transfer-progress test-compile
 
+      - name: List the releases
+        id: releases
+        run: |
+          .github/scripts/jgroups-releases.sh > releases.txt
+          echo "releases-key=jgroups-releases-$(sha256sum releases.txt | cut -c1-16)" >> "$GITHUB_OUTPUT"
+
+      # Each release is downloaded from Maven Central once, then restored by every later run and by the pair jobs
+      - name: Cache the releases
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: ${{ steps.releases.outputs.releases-key }}
+          restore-keys: jgroups-releases-
+
+      - name: Download the releases
+        run: |
+          for release in $(cat releases.txt); do
+            .github/scripts/fetch-jgroups.sh "$release" > /dev/null
+          done
+
       - name: List every pair i < j
         id: pairs
         run: |
-          PAIRS=$(.github/scripts/jgroups-releases.sh \
-            | jq -Rsc 'split("\n")
+          PAIRS=$(jq -Rsc 'split("\n")
             | map(select(length > 0))
             | . as $r
               | [range(0; length) as $i
                 | range($i + 1; length) as $j
-                  | {from: $r[$i], to: $r[$j]}]')
+                  | {from: $r[$i], to: $r[$j]}]' releases.txt)
           echo "pairs=$PAIRS" >> "$GITHUB_OUTPUT"
 
   pair:
@@ -75,3 +95,4 @@ jobs:
     with:
       from: ${{ matrix.from }}
       to: ${{ matrix.to }}
+      maven-cache-key: ${{ needs.list.outputs.maven-cache-key }}

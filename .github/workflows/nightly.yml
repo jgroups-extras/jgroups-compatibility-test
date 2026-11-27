@@ -3,6 +3,8 @@
 # Flow:
 #   1. list: reads the releases (5.5.0 and later, from the tags of belaban/JGroups) and keeps the branches of
 #      JGROUPS_BRANCHES that got commits in the last day. A branch without commits has nothing new to test.
+#      When one moved, it downloads every release and builds every moved branch once, and caches the Maven
+#      repository, so the pair jobs do not download from Maven Central.
 #   2. pair: a matrix of every release -> every branch that moved, plus each branch -> the next one in
 #      JGROUPS_BRANCHES. Each job calls run-pair.yml, which builds the branch and runs the suite on the pair.
 #      Nothing runs when no branch moved.
@@ -28,8 +30,9 @@ jobs:
   list:
     name: List the versions
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 15
     outputs:
+      maven-cache-key: jgroups-nightly-${{ github.run_id }}
       releases: ${{ steps.versions.outputs.releases }}
       branches: ${{ steps.versions.outputs.branches }}
       upgrades: ${{ steps.versions.outputs.upgrades }}
@@ -60,6 +63,37 @@ jobs:
           echo "releases=$(jq -Rsc 'split("\n") | map(select(length > 0))' releases.txt)" >> "$GITHUB_OUTPUT"
           echo "upgrades=$(jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | {from: .[0], to: .[1]})' upgrades.txt)" >> "$GITHUB_OUTPUT"
 
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 25
+          distribution: temurin
+          cache: maven
+
+      # The releases and what building the JGroups branches downloads. Restored from the previous night, so only
+      # what changed comes from Maven Central, and saved for the pair jobs, which then find everything locally
+      - name: Cache the Maven repository
+        if: steps.versions.outputs.branches != '[]'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.m2/repository
+          key: jgroups-nightly-${{ github.run_id }}
+          restore-keys: jgroups-nightly-
+
+      - name: Download the releases
+        if: steps.versions.outputs.branches != '[]'
+        run: |
+          for release in $(cat releases.txt); do
+            .github/scripts/fetch-jgroups.sh "$release" > /dev/null
+          done
+
+      - name: Build the branches that moved
+        if: steps.versions.outputs.branches != '[]'
+        run: |
+          for branch in $(cat branches.txt); do
+            .github/scripts/fetch-jgroups.sh "$branch" > /dev/null
+          done
+
   pair:
     name: Pair
     needs: list
@@ -79,3 +113,4 @@ jobs:
     with:
       from: ${{ matrix.from }}
       to: ${{ matrix.to }}
+      maven-cache-key: ${{ needs.list.outputs.maven-cache-key }}
