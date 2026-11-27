@@ -1,0 +1,81 @@
+# Tests every supported JGroups release against the current code of the JGroups branches, every night.
+#
+# Flow:
+#   1. list: reads the releases (5.5.0 and later, from the tags of belaban/JGroups) and keeps the branches of
+#      JGROUPS_BRANCHES that got commits in the last day. A branch without commits has nothing new to test.
+#   2. pair: a matrix of every release -> every branch that moved, plus each branch -> the next one in
+#      JGROUPS_BRANCHES. Each job calls run-pair.yml, which builds the branch and runs the suite on the pair.
+#      Nothing runs when no branch moved.
+name: Nightly
+
+on:
+  schedule:
+    - cron: '0 3 * * *'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  # The belaban/JGroups branches tested every night they got commits.
+  # Oldest first, where each branch is also tested as an upgrade to the next one
+  JGROUPS_BRANCHES: 5.5.x master
+
+jobs:
+  list:
+    name: List the versions
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      releases: ${{ steps.versions.outputs.releases }}
+      branches: ${{ steps.versions.outputs.branches }}
+      upgrades: ${{ steps.versions.outputs.upgrades }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: List the releases, the branches that moved and the upgrades between branches
+        id: versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SINCE=$(date -u -d '1 day ago' +%FT%TZ)
+          # Not inside $(...), where a failed call would not stop the step
+          for branch in $JGROUPS_BRANCHES; do
+            gh api "repos/belaban/JGroups/commits?sha=$branch&since=$SINCE" --jq ".[0] // empty | \"belaban/JGroups:$branch\""
+          done > branches.txt
+          .github/scripts/jgroups-releases.sh > releases.txt
+
+          read -ra BRANCHES <<< "$JGROUPS_BRANCHES"
+          for (( i = 1; i < ${#BRANCHES[@]}; i++ )); do
+            echo "belaban/JGroups:${BRANCHES[i - 1]} belaban/JGroups:${BRANCHES[i]}"
+          done > upgrades.txt
+
+          echo "branches=$(jq -Rsc 'split("\n") | map(select(length > 0))' branches.txt)" >> "$GITHUB_OUTPUT"
+          echo "releases=$(jq -Rsc 'split("\n") | map(select(length > 0))' releases.txt)" >> "$GITHUB_OUTPUT"
+          echo "upgrades=$(jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | {from: .[0], to: .[1]})' upgrades.txt)" >> "$GITHUB_OUTPUT"
+
+  pair:
+    name: Pair
+    needs: list
+    if: needs.list.outputs.branches != '[]'
+    permissions:
+      contents: read
+      checks: write
+    strategy:
+      fail-fast: false
+      # Each job builds its JGroups branch
+      max-parallel: 6
+      matrix:
+        from: ${{ fromJSON(needs.list.outputs.releases) }}
+        to: ${{ fromJSON(needs.list.outputs.branches) }}
+        include: ${{ fromJSON(needs.list.outputs.upgrades) }}
+    uses: ./.github/workflows/run-pair.yml
+    with:
+      from: ${{ matrix.from }}
+      to: ${{ matrix.to }}

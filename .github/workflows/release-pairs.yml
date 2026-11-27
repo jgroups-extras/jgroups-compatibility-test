@@ -1,6 +1,12 @@
+# Tests every pair of supported JGroups releases, i < j, when the harness or the tests change. A pair of two
+# releases only changes result when the tests change, so the table runs only then.
+#
+# Flow:
+#   1. list: compiles the harness, which fills the Maven cache after a pom change so the pair jobs do not all
+#      download from Maven Central at once, then lists every pair of releases.
+#   2. pair: a matrix job per pair, each calling run-pair.yml.
 name: Release pairs
 
-# A pair of two releases only changes result when the tests change, so the table runs only then
 on:
   push:
     branches: [ main ]
@@ -20,50 +26,52 @@ defaults:
     shell: bash
 
 jobs:
-  prepare:
-    name: Prepare
+  list:
+    name: List the release pairs
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      pairs: ${{ steps.prepare.outputs.pairs }}
-      specs: ${{ steps.prepare.outputs.specs }}
-      cache-key: ${{ steps.prepare.outputs.cache-key }}
-      jars: ${{ steps.prepare.outputs.jars }}
+      pairs: ${{ steps.pairs.outputs.pairs }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: Set up JDK 25
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: 25
+          distribution: temurin
+          cache: maven
+
+      # Fills the Maven cache after a pom change, so the pair jobs do not all download from Maven Central at once
+      - name: Compile the harness
+        run: mvn --batch-mode --no-transfer-progress test-compile
+
       - name: List every pair i < j
-        id: plan
+        id: pairs
         run: |
           PAIRS=$(.github/scripts/jgroups-releases.sh \
-            | jq -Rsc 'split("\n") | map(select(length > 0)) | . as $r
-                       | [range(0; length) as $i | range($i + 1; length) as $j | {from: $r[$i], to: $r[$j]}]')
+            | jq -Rsc 'split("\n")
+            | map(select(length > 0))
+            | . as $r
+              | [range(0; length) as $i
+                | range($i + 1; length) as $j
+                  | {from: $r[$i], to: $r[$j]}]')
           echo "pairs=$PAIRS" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare the pairs
-        id: prepare
-        uses: ./.github/actions/prepare-pairs
-        with:
-          pairs: ${{ steps.plan.outputs.pairs }}
-
-  # No matrix expression in the name: GitHub appends the pair, e.g. "Pair (5.5.0 -> 5.5.1)"
   pair:
     name: Pair
-    needs: prepare
+    needs: list
     permissions:
       contents: read
-      checks: write # run-pair.yml reports failed tests as a check run
+      checks: write
     strategy:
       fail-fast: false
       matrix:
-        pair: ${{ fromJSON(needs.prepare.outputs.pairs) }}
+        include: ${{ fromJSON(needs.list.outputs.pairs) }}
     uses: ./.github/workflows/run-pair.yml
     with:
-      name: ${{ matrix.pair }}
-      from: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].from }}
-      to: ${{ fromJSON(needs.prepare.outputs.specs)[matrix.pair].to }}
-      cache-key: ${{ needs.prepare.outputs.cache-key }}
-      jars: ${{ needs.prepare.outputs.jars }}
+      from: ${{ matrix.from }}
+      to: ${{ matrix.to }}

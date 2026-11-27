@@ -1,0 +1,38 @@
+# Tests one pair of JGroups versions on demand, e.g. a branch under development against the release it must stay
+# compatible with.
+#
+# The inputs go to run-pair.yml as they are.
+# It fetches a release, or clones and builds an owner/repo:ref (a branch or a tag), for each side, then runs the suite on the pair.
+name: Manual
+
+on:
+  workflow_dispatch:
+    inputs:
+      from:
+        description: 'The version to upgrade from: a release (5.5.8) or a source (owner/repo:ref)'
+        required: true
+        type: string
+      to:
+        description: 'The version to upgrade to: a release (5.5.8) or a source (owner/repo:ref)'
+        required: true
+        type: string
+      test:
+        description: 'The test classes to run (-Dtest). Empty runs the whole suite.'
+        required: false
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  pair:
+    name: Pair
+    permissions:
+      contents: read
+      checks: write
+    uses: ./.github/workflows/run-pair.yml
+    with:
+      from: ${{ inputs.from }}
+      to: ${{ inputs.to }}
+      test: ${{ inputs.test }}

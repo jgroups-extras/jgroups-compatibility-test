@@ -36,18 +36,12 @@ Releases are not downloaded. Fetch a missing one first with
 Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 
 ## Continuous integration
-Each workflow has one `prepare` job (`.github/actions/prepare-pairs`), the only job that downloads: it fetches every
-release, builds every `owner/repo:ref` once and saves the Maven repository. The pair jobs (`run-pair.yml`) run Maven
-offline, because parallel jobs downloading from Maven Central get throttled.
-- `ci.yml` -- every push to `main` and every PR: checkstyle and the default pair.
-- `release-pairs.yml` -- every release pair i < j, only when `src/**`, `pom.xml` or `.github/**` change. A pair of
-  releases only changes result when the tests change.
-- `compatibility.yml` -- nightly: every release against `belaban/JGroups` `master` and `5.5.x` HEAD, plus `5.5.x`
-  -> `master`. A pair is skipped until a side or the tests move. Run it by hand with `to` (a release or
-  `owner/repo:ref`) and, optionally, `from`. An empty `from` tests every older release.
+Every workflow runs its pairs through the reusable workflow `run-pair.yml`.
+- `release-pairs.yml` -- every release pair i < j, when `src/**`, `pom.xml` or `.github/**` change.
+- `nightly.yml` -- every release against the `belaban/JGroups` branches that got commits in the last day.
+- `manual.yml` -- one pair; `from` and `to` are each a release or `owner/repo:ref`.
 
-Built sources reach the harness as jar paths and are never installed: two builds can share a snapshot version.
-A failed test shows as an annotation on the run page. A red job without a test report never ran the suite.
+A source is built and passed as a jar path, never installed: both sides can share a snapshot version.
 
 ## Versions
 - **Supported:** 5.5.0 and later. Patch and minor releases from 5.5.0 on must stay compatible with each other.
