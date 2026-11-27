@@ -1,7 +1,7 @@
 # Runs the suite on one pair of JGroups versions. Called by the other workflows, one job per pair.
 #
-# Flow: fetches the from and the to version (a release from Maven Central, or an owner/repo:ref cloned and built),
-# runs the suite on them with DEBUG node logs and, when it fails, reports the failed tests as a check run and keeps
+# Flow: restores the Maven cache the list jobs fill, fetches the from and the to version (a release, a jar the caller
+# built, or an owner/repo:ref cloned and built here), runs the suite on them with DEBUG node logs and, when it fails, reports the failed tests as a check run and keeps
 # the reports and node logs as an artifact.
 name: Run a pair
 
@@ -21,8 +21,13 @@ on:
         required: false
         type: string
         default: ''
-      maven-cache-key:
-        description: 'The cache key of the Maven repository the caller prepared. Empty downloads what is missing.'
+      releases:
+        description: 'The release list of the caller, as a JSON array. Empty lists the releases here.'
+        required: false
+        type: string
+        default: ''
+      jars:
+        description: 'The artifact with the sources the caller already built. Empty builds a source here.'
         required: false
         type: string
         default: ''
@@ -45,20 +50,39 @@ jobs:
         with:
           persist-credentials: false
 
+      # Part of the Maven cache key. The caller's list, so the key is the one its list job filled even when a release
+      # is tagged in between
+      - name: List the releases
+        env:
+          RELEASES: ${{ inputs.releases }}
+        run: |
+          if [[ -n "$RELEASES" ]]; then
+            jq -r '.[]' <<< "$RELEASES" > releases.txt
+          else
+            .github/scripts/jgroups-releases.sh > releases.txt
+          fi
+
+      # Before setup-java: the poms of the built sources are part of the Maven cache key
+      - name: Download the built sources
+        if: inputs.jars != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ${{ inputs.jars }}
+          path: target/jgroups
+
       - name: Set up JDK 25
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: 25
           distribution: temurin
           cache: maven
-
-      - name: Restore the prepared Maven repository
-        if: inputs.maven-cache-key != ''
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: ${{ inputs.maven-cache-key }}
-          fail-on-cache-miss: true
+          # The same key the list jobs compute: the release list and, from the nightly, the poms of the built branches
+          cache-dependency-path: |
+            pom.xml
+            releases.txt
+            target/jgroups/*/pom.xml
+          # The list jobs fill the cache. A pair only reads it
+          cache-read-only: true
 
       - name: Fetch the from version
         id: from
@@ -112,3 +136,4 @@ jobs:
             target/compatibility/**/node-*.log
           if-no-files-found: warn
           retention-days: 14
+

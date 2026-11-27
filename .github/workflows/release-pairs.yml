@@ -2,8 +2,9 @@
 # releases only changes result when the tests change, so the table runs only then.
 #
 # Flow:
-#   1. list: compiles the harness and downloads every release once, and caches the Maven repository, so the pair
-#      jobs do not download from Maven Central. Then lists every pair of releases.
+#   1. list: lists every pair of releases. On a new Maven cache key (a pom change or a new release), it first
+#      fills setup-java's cache with every release and the suite's dependencies, which the pair jobs then restore
+#      instead of downloading from Maven Central.
 #   2. pair: a matrix job per pair, each calling run-pair.yml.
 name: Release pairs
 
@@ -31,48 +32,47 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
+      releases: ${{ steps.pairs.outputs.releases }}
       pairs: ${{ steps.pairs.outputs.pairs }}
-      maven-cache-key: ${{ steps.releases.outputs.releases-key }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
 
+      - name: List the releases
+        run: .github/scripts/jgroups-releases.sh > releases.txt
+
       - name: Set up JDK 25
+        id: java
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: 25
           distribution: temurin
           cache: maven
+          # The release list is part of the key, so a new release starts a cache that holds it
+          cache-dependency-path: |
+            pom.xml
+            releases.txt
 
-      # Fills the Maven cache after a pom change, so the pair jobs do not all download from Maven Central at once
-      - name: Compile the harness
-        run: mvn --batch-mode --no-transfer-progress test-compile
-
-      - name: List the releases
-        id: releases
-        run: |
-          .github/scripts/jgroups-releases.sh > releases.txt
-          echo "releases-key=jgroups-releases-$(sha256sum releases.txt | cut -c1-16)" >> "$GITHUB_OUTPUT"
-
-      # Each release is downloaded from Maven Central once, then restored by every later run and by the pair jobs
-      - name: Cache the releases
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: ${{ steps.releases.outputs.releases-key }}
-          restore-keys: jgroups-releases-
-
+      # On a new cache key (a pom change or a new release), fills the cache the pair jobs restore with every release
       - name: Download the releases
+        if: steps.java.outputs.cache-hit != 'true'
         run: |
           for release in $(cat releases.txt); do
             .github/scripts/fetch-jgroups.sh "$release" > /dev/null
           done
 
+      # Also with surefire's provider, which only a test run resolves. The suite's result is the pair jobs' to report
+      - name: Run the suite once
+        if: steps.java.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: mvn --batch-mode --no-transfer-progress test
+
       - name: List every pair i < j
         id: pairs
         run: |
+          echo "releases=$(jq -Rsc 'split("\n") | map(select(length > 0))' releases.txt)" >> "$GITHUB_OUTPUT"
           PAIRS=$(jq -Rsc 'split("\n")
             | map(select(length > 0))
             | . as $r
@@ -95,4 +95,4 @@ jobs:
     with:
       from: ${{ matrix.from }}
       to: ${{ matrix.to }}
-      maven-cache-key: ${{ needs.list.outputs.maven-cache-key }}
+      releases: ${{ needs.list.outputs.releases }}

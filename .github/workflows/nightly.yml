@@ -2,12 +2,13 @@
 #
 # Flow:
 #   1. list: reads the releases (5.5.0 and later, from the tags of belaban/JGroups) and keeps the branches of
-#      JGROUPS_BRANCHES that got commits in the last day. A branch without commits has nothing new to test.
-#      When one moved, it downloads every release and builds every moved branch once, and caches the Maven
-#      repository, so the pair jobs do not download from Maven Central.
+#      JGROUPS_BRANCHES that got pushes in the last day. A branch without pushes has nothing new to test.
+#      When one moved, it builds every branch once and keeps the jars, with each branch's pom, as the
+#      jgroups-builds artifact. On a new Maven cache key (a change to our pom, to a branch's pom or a new release),
+#      it also fills setup-java's cache with every release, the suite's and the JGroups build's dependencies.
 #   2. pair: a matrix of every release -> every branch that moved, plus each branch -> the next one in
-#      JGROUPS_BRANCHES. Each job calls run-pair.yml, which builds the branch and runs the suite on the pair.
-#      Nothing runs when no branch moved.
+#      JGROUPS_BRANCHES. Each job calls run-pair.yml with the built jars, restores the Maven cache and runs the
+#      suite on the pair. Nothing runs when no branch moved.
 name: Nightly
 
 on:
@@ -22,7 +23,7 @@ defaults:
     shell: bash
 
 env:
-  # The belaban/JGroups branches tested every night they got commits.
+  # The belaban/JGroups branches tested every night they got pushes.
   # Oldest first, where each branch is also tested as an upgrade to the next one
   JGROUPS_BRANCHES: 5.5.x master
 
@@ -32,7 +33,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
-      maven-cache-key: jgroups-nightly-${{ github.run_id }}
       releases: ${{ steps.versions.outputs.releases }}
       branches: ${{ steps.versions.outputs.branches }}
       upgrades: ${{ steps.versions.outputs.upgrades }}
@@ -47,10 +47,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SINCE=$(date -u -d '1 day ago' +%FT%TZ)
+          # Pushes, not commit dates: a commit made before the last day can be pushed within it.
           # Not inside $(...), where a failed call would not stop the step
           for branch in $JGROUPS_BRANCHES; do
-            gh api "repos/belaban/JGroups/commits?sha=$branch&since=$SINCE" --jq ".[0] // empty | \"belaban/JGroups:$branch\""
+            gh api "repos/belaban/JGroups/activity?ref=refs/heads/$branch&time_period=day&activity_type=push" \
+              --jq ".[0] // empty | \"belaban/JGroups:$branch\""
           done > branches.txt
           .github/scripts/jgroups-releases.sh > releases.txt
 
@@ -63,36 +64,66 @@ jobs:
           echo "releases=$(jq -Rsc 'split("\n") | map(select(length > 0))' releases.txt)" >> "$GITHUB_OUTPUT"
           echo "upgrades=$(jq -Rsc 'split("\n") | map(select(length > 0) | split(" ") | {from: .[0], to: .[1]})' upgrades.txt)" >> "$GITHUB_OUTPUT"
 
+      # Each branch's pom goes into the Maven cache key, so a change to JGroups' build starts a cache that holds what
+      # the build downloads. Next to where its jar goes, under the spec with / and : replaced
+      - name: Fetch the branch poms
+        if: steps.versions.outputs.branches != '[]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for branch in $JGROUPS_BRANCHES; do
+            SPEC="belaban/JGroups:$branch"
+            mkdir -p "target/jgroups/${SPEC//[\/:]/_}"
+            gh api -H 'Accept: application/vnd.github.raw' "repos/belaban/JGroups/contents/pom.xml?ref=$branch" \
+              > "target/jgroups/${SPEC//[\/:]/_}/pom.xml"
+          done
+
       - name: Set up JDK 25
+        id: java
+        if: steps.versions.outputs.branches != '[]'
         uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: 25
           distribution: temurin
           cache: maven
+          # The release list and the branch poms are part of the key, so a new release or a change to JGroups' build
+          # starts a cache that holds them
+          cache-dependency-path: |
+            pom.xml
+            releases.txt
+            target/jgroups/*/pom.xml
 
-      # The releases and what building the JGroups branches downloads. Restored from the previous night, so only
-      # what changed comes from Maven Central, and saved for the pair jobs, which then find everything locally
-      - name: Cache the Maven repository
-        if: steps.versions.outputs.branches != '[]'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.m2/repository
-          key: jgroups-nightly-${{ github.run_id }}
-          restore-keys: jgroups-nightly-
-
+      # On a new cache key (a pom change or a new release), fills the cache the pair jobs restore with every release
       - name: Download the releases
-        if: steps.versions.outputs.branches != '[]'
+        if: steps.versions.outputs.branches != '[]' && steps.java.outputs.cache-hit != 'true'
         run: |
           for release in $(cat releases.txt); do
             .github/scripts/fetch-jgroups.sh "$release" > /dev/null
           done
 
-      - name: Build the branches that moved
+      # Also with surefire's provider, which only a test run resolves. The suite's result is the pair jobs' to report
+      - name: Run the suite once
+        if: steps.versions.outputs.branches != '[]' && steps.java.outputs.cache-hit != 'true'
+        continue-on-error: true
+        run: mvn --batch-mode --no-transfer-progress test
+
+      # Every branch, also those that did not move: the upgrades between branches run both
+      - name: Build the branches
         if: steps.versions.outputs.branches != '[]'
         run: |
-          for branch in $(cat branches.txt); do
-            .github/scripts/fetch-jgroups.sh "$branch" > /dev/null
+          # Into target/jgroups, next to the branch's pom
+          for branch in $JGROUPS_BRANCHES; do
+            .github/scripts/fetch-jgroups.sh "belaban/JGroups:$branch" > /dev/null
           done
+
+      - name: Keep the built branches
+        if: steps.versions.outputs.branches != '[]'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: jgroups-builds
+          path: target/jgroups/
+          if-no-files-found: error
+          retention-days: 1
 
   pair:
     name: Pair
@@ -103,8 +134,6 @@ jobs:
       checks: write
     strategy:
       fail-fast: false
-      # Each job builds its JGroups branch
-      max-parallel: 6
       matrix:
         from: ${{ fromJSON(needs.list.outputs.releases) }}
         to: ${{ fromJSON(needs.list.outputs.branches) }}
@@ -113,4 +142,5 @@ jobs:
     with:
       from: ${{ matrix.from }}
       to: ${{ matrix.to }}
-      maven-cache-key: ${{ needs.list.outputs.maven-cache-key }}
+      releases: ${{ needs.list.outputs.releases }}
+      jars: jgroups-builds

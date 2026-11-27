@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Makes a JGroups version available to the harness and prints the value -Djgroups.cluster.from/to takes.
 # A release goes into the local repository and prints as is.
-# A source (owner/repo:ref, the ref a branch or a tag) is built and prints as the jar's path. It is never installed:
-# both sides of a pair can be sources with the same snapshot version.
+# A source (owner/repo:ref, the ref a branch or a tag) is built into target/jgroups/<spec with / and : as _> and
+# prints as the jar's path; one already there is not built again. It is never installed: both sides of a pair can be
+# sources with the same snapshot version.
 # Usage: fetch-jgroups.sh <spec>
 set -euo pipefail
 
@@ -31,9 +32,16 @@ if [[ "$SPEC" != */* ]]; then
   exit 0
 fi
 
+BUILT="$PWD/target/jgroups/${SPEC//[\/:]/_}"
+if ls "$BUILT"/jgroups-*.jar >&3 2> /dev/null; then
+  exit 0
+fi
+
 SOURCE=$(mktemp -d)
 git clone $QUIET --depth 1 --branch "${SPEC#*:}" "https://github.com/${SPEC%%:*}.git" "$SOURCE"
 echo "Building $SPEC at $(git -C "$SOURCE" rev-parse HEAD)"
 
 mvn --batch-mode --no-transfer-progress -f "$SOURCE/pom.xml" package -Dmaven.test.skip=true
-ls "$SOURCE"/target/jgroups-*.jar >&3
+mkdir -p "$BUILT"
+cp "$SOURCE"/target/jgroups-*.jar "$BUILT/"
+ls "$BUILT"/jgroups-*.jar >&3

@@ -38,7 +38,7 @@ Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 ## Continuous integration
 Every workflow runs its pairs through the reusable workflow `run-pair.yml`.
 - `release-pairs.yml` -- every release pair i < j, when `src/**`, `pom.xml` or `.github/**` change.
-- `nightly.yml` -- every release against the `belaban/JGroups` branches that got commits in the last day.
+- `nightly.yml` -- every release against the `belaban/JGroups` branches that got pushes in the last day.
 - `manual.yml` -- one pair; `from` and `to` are each a release or `owner/repo:ref`.
 
 A source is built and passed as a jar path, never installed: both sides can share a snapshot version.
