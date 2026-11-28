@@ -126,14 +126,14 @@ jobs:
           check_name: 'Report (${{ inputs.from }} -> ${{ inputs.to }})'
           report_paths: target/surefire-reports/TEST-*.xml
 
-      - name: Keep the reports and node logs
+      - name: Keep the reports and logs
         if: failure() && steps.suite.outcome == 'failure'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: logs-${{ steps.suite.outputs.name }}
           path: |
             target/surefire-reports/
-            target/compatibility/**/node-*.log
+            target/compatibility/**/*.log
           if-no-files-found: warn
           retention-days: 14
 

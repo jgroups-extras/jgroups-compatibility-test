@@ -14,6 +14,9 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.Logger;
+
 /**
  * A cluster whose nodes each run in a JVM forked from the test JVM.
  *
@@ -22,6 +25,7 @@ import java.util.stream.IntStream;
  */
 final class ForkedClusterDriver implements JGroupsClusterDriver {
 
+    private static final Logger LOG = LogManager.getLogger(ForkedClusterDriver.class);
     private static final Duration FORM_TIMEOUT = Duration.ofSeconds(30);
 
     static {
@@ -47,6 +51,7 @@ final class ForkedClusterDriver implements JGroupsClusterDriver {
     @Override
     public void start() {
         try {
+            LOG.info("Starting {} nodes", nodes.size());
             for (ForkedNode node : nodes) {
                 if (!node.isRunning())
                     node.start();
@@ -63,6 +68,7 @@ final class ForkedClusterDriver implements JGroupsClusterDriver {
 
     @Override
     public void stop() {
+        LOG.info("Stopping cluster {}", configuration.name());
         RuntimeException failure = null;
         // Highest index first, so the coordinator leaves last.
         for (int i = nodes.size() - 1; i >= 0; i--) {
@@ -76,8 +82,10 @@ final class ForkedClusterDriver implements JGroupsClusterDriver {
             }
         }
 
-        if (failure != null)
+        if (failure != null) {
+            LOG.error("Failed stopping cluster: {}", configuration.name(), failure);
             throw failure;
+        }
     }
 
     @Override

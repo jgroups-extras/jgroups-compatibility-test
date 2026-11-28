@@ -102,6 +102,14 @@
       <version>${log4j.version}</version>
     </dependency>
 
+    <!-- TestNG logs through SLF4J -->
+    <dependency>
+      <groupId>org.apache.logging.log4j</groupId>
+      <artifactId>log4j-slf4j2-impl</artifactId>
+      <version>${log4j.version}</version>
+      <scope>test</scope>
+    </dependency>
+
     <!-- Test dependencies -->
     <dependency>
       <groupId>org.testng</groupId>
@@ -251,6 +259,12 @@
             <jgroups.cluster.to>${jgroups.cluster.to}</jgroups.cluster.to>
             <maven.repo.local>${settings.localRepository}</maven.repo.local>
           </systemPropertyVariables>
+          <properties>
+            <property>
+              <name>listener</name>
+              <value>org.jgroups.compatibility.internal.logging.TestNameListener</value>
+            </property>
+          </properties>
           <argLine>${argLine}</argLine>
           <!-- Disable modular classpath -->
           <useModulePath>false</useModulePath>

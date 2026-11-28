@@ -1,16 +1,34 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<Configuration name="CompatibilityConfig">
+<Configuration name="CompatibilityConfig" packages="org.jgroups.compatibility.internal.logging">
     <Appenders>
-        <Console name="STDOUT">
-            <PatternLayout pattern="%d{HH:mm:ss,SSS} %-5p (%t) [%c{1.}] %m%n"/>
-        </Console>
+        <Select>
+            <!-- A forked node JVM. It logs only to STDOUT and the ProcessBuilder redirects to a file. -->
+            <systemPropertyArbiter propertyName="jgroups.compatibility.node" propertyValue="true">
+                <Console name="OUT">
+                    <PatternLayout pattern="%d{HH:mm:ss,SSS} %-5p (%t) [%c{1.}] %m%n"/>
+                </Console>
+            </systemPropertyArbiter>
+
+            <!-- The test JVM. This is the JVM running the test and running the harness. It logs a file. -->
+            <DefaultArbiter>
+                <Routing name="OUT">
+                    <Routes pattern="$${testName:}">
+                        <Route>
+                            <File name="TestFile" fileName="target/compatibility/${testName:}/test.log" append="false">
+                                <PatternLayout pattern="%d{HH:mm:ss,SSS} %-5p (%t) [%c{1.}] %m%n"/>
+                            </File>
+                        </Route>
+                    </Routes>
+                </Routing>
+            </DefaultArbiter>
+        </Select>
     </Appenders>
 
     <Loggers>
         <Logger name="org.jgroups" level="${sys:jgroups.log.level:-INFO}"/>
 
         <Root level="WARN">
-            <AppenderRef ref="STDOUT"/>
+            <AppenderRef ref="OUT"/>
         </Root>
     </Loggers>
 </Configuration>

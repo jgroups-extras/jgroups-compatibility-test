@@ -229,6 +229,7 @@ final class ForkedNode implements JGroupsNodeDriver {
         command.add("-Djgroups.version.check=false");
         command.add("-Djgroups.cluster.bind_port=" + bindPort(index));
         command.add("-Djgroups.cluster.initial_hosts=" + cluster.initialHosts());
+        command.add("-Djgroups.compatibility.node=true");
 
         // Insert and load logging configuration.
         addPropertyIfSet(command, "log4j.configurationFile");
