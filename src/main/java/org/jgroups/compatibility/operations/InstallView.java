@@ -34,34 +34,36 @@ public final class InstallView {
      * the same view install the same MergeView.
      * </p>
      *
+     * @param viewId the id of the MergeView; higher than the view of every node it runs on.
      * @param members the indices of the members, in view order.
      * @return the operation; it fails if the node does not know one of the members.
      */
-    public static JGroupsOperation<Void> merge(int... members) {
-        return new Merge(members.clone());
+    public static JGroupsOperation<Void> merge(long viewId, int... members) {
+        return new Merge(viewId, members.clone());
     }
 
     /**
      * Installs a MergeView of the given members.
      *
+     * @param viewId the id of the MergeView.
      * @param members the indices of the members, in view order.
      */
-    private record Merge(int[] members) implements JGroupsOperation<Void> {
+    private record Merge(long viewId, int[] members) implements JGroupsOperation<Void> {
 
         @Override
         public Void apply(JGroupsNodeContext ctx) {
             JChannel channel = ctx.channel();
-            long current = channel.getView().getViewId().getId();
 
             List<Address> addresses = new ArrayList<>();
             List<View> subgroups = new ArrayList<>();
             for (int index : members) {
                 Address address = ctx.address(index);
                 addresses.add(address);
-                subgroups.add(View.create(address, current, address));
+                // The same subgroups on every node, whichever view each had.
+                subgroups.add(View.create(address, viewId - 1, address));
             }
 
-            MergeView view = new MergeView(new ViewId(addresses.get(0), current + 1), addresses, subgroups);
+            MergeView view = new MergeView(new ViewId(addresses.getFirst(), viewId), addresses, subgroups);
             GMS gms = channel.getProtocolStack().findProtocol(GMS.class);
             gms.installView(view);
             return null;

@@ -2,7 +2,9 @@ package org.jgroups.compatibility;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.Objects;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
@@ -21,8 +23,10 @@ public final class JGroupsVersion {
     public static final String FROM_PROPERTY = "jgroups.cluster.from";
     public static final String TO_PROPERTY = "jgroups.cluster.to";
 
-    // A version without a qualifier, e.g. 5.5.8. Releases are published as <version>.Final
-    private static final Pattern NO_QUALIFIER = Pattern.compile("\\d+\\.\\d+\\.\\d+");
+    // The major.minor.patch of a version.
+    // All of a version without a qualifier, e.g. 5.5.8, which releases publish as 5.5.8.Final, and part of any other name,
+    // e.g. 5.5.8.Final or jgroups-5.5.9.Final-SNAPSHOT.jar
+    private static final Pattern NUMBERS = Pattern.compile("(\\d+)\\.(\\d+)\\.(\\d+)");
 
     private final String name;
     private final Path classpath;
@@ -61,6 +65,40 @@ public final class JGroupsVersion {
     }
 
     /**
+     * Returns whether this version is older than a release, by major, minor and micro.
+     * <p>
+     * A snapshot counts as its release: {@code 5.5.7.Final-SNAPSHOT} is not older than {@code 5.5.7}.
+     * </p>
+     *
+     * @param release the release to compare with, e.g. {@code 5.5.7}.
+     * @return {@code true} if this version comes before the release.
+     * @throws IllegalArgumentException if either has no major.minor.micro.
+     */
+    public boolean isOlderThan(String release) {
+        return Arrays.compare(numbers(name), numbers(release)) < 0;
+    }
+
+    /**
+     * Returns the major, minor and micro of a version, to compare versions in order.
+     *
+     * @param version a version or the name of one, e.g. {@code 5.5.7}, {@code 5.5.8.Final} or
+     *                {@code jgroups-5.5.9.Final-SNAPSHOT.jar}.
+     * @return the major, minor and micro, in that order.
+     * @throws IllegalArgumentException if the version has no major.minor.micro.
+     */
+    private static int[] numbers(String version) {
+        Matcher matcher = NUMBERS.matcher(version);
+        if (!matcher.find())
+            throw new IllegalArgumentException("No major.minor.patch in JGroups version: " + version);
+
+        return new int[] {
+                Integer.parseInt(matcher.group(1)),
+                Integer.parseInt(matcher.group(2)),
+                Integer.parseInt(matcher.group(3)),
+        };
+    }
+
+    /**
      * Returns the version a system property names.
      * <p>
      * A value ending in {@code .jar} is the path of a JGroups jar. Any other value is a release or snapshot in the local
@@ -95,7 +133,7 @@ public final class JGroupsVersion {
      * @throws IllegalStateException if the release is not in the local Maven repository.
      */
     private static JGroupsVersion release(String version) {
-        String fullVersion = NO_QUALIFIER.matcher(version).matches()
+        String fullVersion = NUMBERS.matcher(version).matches()
                 ? version + ".Final"
                 : version;
         Path jar = localRepository().resolve(Path.of("org", "jgroups", "jgroups", fullVersion, "jgroups-" + fullVersion + ".jar"));
