@@ -9,6 +9,7 @@
 #   2. pair: a matrix of every release -> every branch that moved, plus each branch -> the next one in
 #      JGROUPS_BRANCHES. Each job calls run-pair.yml with the built jars, restores the Maven cache and runs the
 #      suite on the pair. Nothing runs when no branch moved.
+#   3. tag: moves the nightly tag to the tested commit, where the README badges read the pairs' results.
 name: Nightly
 
 on:
@@ -144,3 +145,20 @@ jobs:
       to: ${{ matrix.to }}
       releases: ${{ needs.list.outputs.releases }}
       jars: jgroups-builds
+
+  # The README badges read the pairs' check runs from this tag, so a later commit to main doesn't hide them
+  tag:
+    name: Tag the tested commit
+    needs: list
+    if: needs.list.outputs.branches != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Move the nightly tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true \
+            || gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/nightly -f sha="$GITHUB_SHA"
