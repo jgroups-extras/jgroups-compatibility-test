@@ -26,12 +26,12 @@ final class MixedVersionTest {
 
     private static final int MESSAGES = 10;
     private static final int SMALL_PAYLOAD = 1_000;
-    // Larger than FRAG2's frag_size (60K) in stacks/default-tcp.xml, so every message is fragmented
+    // Larger than FRAG2's frag_size (60K) in stacks/tcp.xml, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
 
     @RegisterExtension
     static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
-            JGroupsClusterBuilder.configuration("stacks/default-tcp.xml")
+            JGroupsClusterBuilder.configuration(JGroupsConfiguration.asDefault("stacks/tcp.xml"))
                     .version(JGroupsVersion.from())
                     .size(1)
                     .build());

@@ -34,14 +34,14 @@ final class RollingUpgradeTest {
     private static final int SIZE = 3;
     private static final int MESSAGES = 10;
     private static final int SMALL_PAYLOAD = 1_000;
-    // Larger than FRAG2's frag_size (60K) in stacks/default-tcp.xml, so every message is fragmented
+    // Larger than FRAG2's frag_size (60K) in stacks/tcp.xml, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
     private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     // The lambda's body belongs to this class, so the cluster and its log directory take this class's name
     @RegisterExtension
     static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
-            JGroupsClusterBuilder.configuration("stacks/default-tcp.xml")
+            JGroupsClusterBuilder.configuration(JGroupsConfiguration.asDefault("stacks/tcp.xml"))
                     .version(JGroupsVersion.from())
                     .size(SIZE)
                     .build());

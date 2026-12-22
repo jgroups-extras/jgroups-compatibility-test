@@ -18,7 +18,7 @@ import java.util.Objects;
  * </p>
  *
  * <pre>{@code
- * JGroupsClusterDriver cluster = JGroupsClusterBuilder.configuration("stacks/default-tcp.xml")
+ * JGroupsClusterDriver cluster = JGroupsClusterBuilder.configuration(JGroupsConfiguration.asDefault("stacks/tcp.xml"))
  *         .version(JGroupsVersion.from())
  *         .size(3)
  *         .build();
@@ -29,27 +29,23 @@ import java.util.Objects;
  */
 public final class JGroupsClusterBuilder {
 
-    private final String stack;
+    private final JGroupsConfiguration configuration;
     private final Map<String, String> properties = new HashMap<>();
     private JGroupsVersion version;
     private int size = 1;
 
-    private JGroupsClusterBuilder(String stack) {
-        this.stack = stack;
+    private JGroupsClusterBuilder(JGroupsConfiguration configuration) {
+        this.configuration = configuration;
     }
 
     /**
-     * Starts describing a cluster whose nodes use the given stack.
-     * <p>
-     * The stack is a classpath resource, resolved by each node in its own JVM. It must be valid for every version the
-     * test starts nodes on.
-     * </p>
+     * Starts describing a cluster whose nodes run the given configuration.
      *
-     * @param stack the stack file, e.g. {@code stacks/default-tcp.xml}.
+     * @param configuration the stack and its properties, e.g. {@code JGroupsConfiguration.asDefault("stacks/tcp.xml")}.
      * @return a new builder.
      */
-    public static JGroupsClusterBuilder configuration(String stack) {
-        return new JGroupsClusterBuilder(Objects.requireNonNull(stack, "stack"));
+    public static JGroupsClusterBuilder configuration(JGroupsConfiguration configuration) {
+        return new JGroupsClusterBuilder(Objects.requireNonNull(configuration, "configuration"));
     }
 
     /**
@@ -112,7 +108,8 @@ public final class JGroupsClusterBuilder {
         // The caller is the test class, which gives a name to the cluster.
         Class<?> caller = StackWalker.getInstance(StackWalker.Option.RETAIN_CLASS_REFERENCE).getCallerClass();
         JGroupsVersion initial = version == null ? JGroupsVersion.to() : version;
-        JGroupsClusterConfiguration configuration = new JGroupsClusterConfiguration(caller.getName(), stack, initial, size, properties);
-        return new ForkedClusterDriver(configuration);
+        properties.putAll(configuration.properties());
+        JGroupsClusterConfiguration jcc = new JGroupsClusterConfiguration(caller.getName(), configuration.stack(), initial, size, properties);
+        return new ForkedClusterDriver(jcc);
     }
 }

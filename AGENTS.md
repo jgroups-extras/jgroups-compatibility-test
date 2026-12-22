@@ -12,7 +12,7 @@ releases. Java 25, Maven, JUnit Jupiter.
 
 ## Layout
 - `src/main/java/org/jgroups/compatibility/operations` -- operations and protocols that run inside a node.
-- `src/main/resources/stacks` -- the stack files nodes run, such as `default-tcp.xml`.
+- `src/main/resources/stacks` -- the stack files nodes run, such as `tcp.xml`.
 - `src/test/resources/log4j2.xml` -- the only logging configuration, used by the test JVM and forwarded to the nodes.
 
 ## Build and test
