@@ -46,8 +46,10 @@ attributes present in 5.5.0.
 - Restrict visibility: package-private by default, public only when needed. Prefer `final` and `sealed` types.
 - Keep the harness API general: interact with the node's protocol stack and push specialisation into operations
   or into the test. Do not add a driver method for a single scenario.
-- Concurrency belongs in the test: run blocking calls on another thread and wait with `Util.waitUntil`.
+- Concurrency belongs in the test: run blocking calls on another thread and wait with Awaitility's `await()`.
+  Harness code in `src/main` waits with `Util.waitUntil`, because Awaitility is a test dependency.
   Never sleep, and never block without a timeout.
+- Tests assert with AssertJ's `assertThat`, never with TestNG's `Assert`.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the
   contract, never how. `@param`, `@return` and `@throws` on every method.
 

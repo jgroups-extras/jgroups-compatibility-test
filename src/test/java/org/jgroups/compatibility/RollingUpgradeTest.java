@@ -1,13 +1,15 @@
 package org.jgroups.compatibility;
 
-import static org.testng.Assert.assertEquals;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 
-import org.jgroups.util.Util;
-
+import java.time.Duration;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 
+import org.assertj.core.api.SoftAssertions;
+import org.awaitility.core.ConditionTimeoutException;
 import org.testng.annotations.AfterClass;
 import org.testng.annotations.BeforeClass;
 import org.testng.annotations.Test;
@@ -34,7 +36,7 @@ public class RollingUpgradeTest {
     private static final int SMALL_PAYLOAD = 1_000;
     // Larger than FRAG2's frag_size (60K) in stacks/default-tcp.xml, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
-    private static final long TIMEOUT = 10_000;
+    private static final Duration TIMEOUT = Duration.ofSeconds(10);
 
     // Built in startCluster(): TestNG instantiates every class of a scanned package, also in suites that select none
     // of its methods, and resolving the version there would fail those suites or hide the error's message
@@ -68,9 +70,12 @@ public class RollingUpgradeTest {
      * a cluster where only newer nodes remain, coordinated by the first node that was upgraded.
      * </p>
      *
-     * @throws Exception if the cluster does not form or the messages do not arrive in time after a replacement.
+     * @throws ConditionTimeoutException if the cluster does not form or the messages do not arrive in time after a
+     *                                   replacement.
+     * @throws AssertionError            if the upgraded cluster is not coordinated by the first upgraded node, or
+     *                                   one of its members is not on the newer version.
      */
-    public void testRollingUpgradeToNewVersion() throws Exception {
+    public void testRollingUpgradeToNewVersion() {
         for (int i = 0; i < SIZE; i++) {
             cluster.node(i).stop();
             JGroupsNodeDriver upgraded = cluster.add(JGroupsVersion.to());
@@ -81,24 +86,33 @@ public class RollingUpgradeTest {
         }
 
         JGroupsView view = cluster.node(SIZE).view();
-        assertEquals(view.coordinator().index(), SIZE, "the first upgraded node is not the coordinator in " + view);
-        for (JGroupsView.Member member : view.members()) {
-            assertEquals(cluster.node(member.index()).version(), JGroupsVersion.to(), member + " is not on " + JGroupsVersion.to());
-        }
+        assertThat(view.coordinator().index())
+                .as("index of the coordinator of %s", view)
+                .isEqualTo(SIZE);
+        assertThat(view.members())
+                .extracting(member -> cluster.node(member.index()).version())
+                .as("versions of the members of %s", view)
+                .containsOnly(JGroupsVersion.to());
     }
 
     /**
      * Waits until every running node has the same view, made of exactly the running nodes.
      *
-     * @throws Exception if the running nodes do not agree on one view of {@link #SIZE} members in time.
+     * @throws ConditionTimeoutException if the running nodes do not agree on one view of {@link #SIZE} members in time.
      */
-    private void awaitOneCluster() throws Exception {
-        Util.waitUntil(TIMEOUT, 100,
-                       () -> {
-                           List<JGroupsView> views = running().stream().map(JGroupsNodeDriver::view).toList();
-                           return views.stream().distinct().count() == 1 && views.getFirst().members().size() == SIZE;
-                       },
-                       () -> "running nodes do not form one cluster of " + SIZE + ":" + views());
+    private void awaitOneCluster() {
+        await().atMost(TIMEOUT).untilAsserted(() -> {
+            List<JGroupsView> views = running().stream().map(JGroupsNodeDriver::view).toList();
+            // hasSize fails before getFirst() is evaluated, so an empty list never throws NoSuchElementException,
+            // which Awaitility would not retry
+            assertThat(views)
+                    .as(this::views)
+                    .hasSize(SIZE)
+                    .containsOnly(views.getFirst());
+            assertThat(views.getFirst().members())
+                    .as("members of %s", views.getFirst())
+                    .hasSize(SIZE);
+        });
     }
 
     /**
@@ -110,9 +124,9 @@ public class RollingUpgradeTest {
      * </p>
      *
      * @param upgraded the node that was just started.
-     * @throws Exception if the messages do not all arrive in time.
+     * @throws ConditionTimeoutException if the messages do not all arrive in time.
      */
-    private void assertTrafficWith(JGroupsNodeDriver upgraded) throws Exception {
+    private void assertTrafficWith(JGroupsNodeDriver upgraded) {
         List<JGroupsNodeDriver> others = running().stream().filter(node -> node.index() != upgraded.index()).toList();
         for (int i = 0; i < MESSAGES; i++) {
             upgraded.multicast(SMALL_PAYLOAD);
@@ -121,16 +135,18 @@ public class RollingUpgradeTest {
             }
         }
 
-        // More than MESSAGES would mean duplicates, so the counts must match exactly
-        Util.waitUntil(TIMEOUT, 100,
-                       () -> others.stream().allMatch(other -> other.received(upgraded.index()) == MESSAGES
-                               && upgraded.received(other.index()) == MESSAGES),
-                       () -> others.stream()
-                               .map(other -> String.format("%s received %d from %s, %s received %d from %s",
-                                                           other, other.received(upgraded.index()), upgraded,
-                                                           upgraded, upgraded.received(other.index()), other))
-                               .collect(Collectors.joining(System.lineSeparator(),
-                                                           "expected " + MESSAGES + " messages each way:" + System.lineSeparator(), "")));
+        // More than MESSAGES would mean duplicates, so the counts must match exactly.
+        // Soft assertions report every pair that is short, not only the first one.
+        await().atMost(TIMEOUT).untilAsserted(() -> SoftAssertions.assertSoftly(softly -> {
+            for (JGroupsNodeDriver other : others) {
+                softly.assertThat(other.received(upgraded.index()))
+                        .as("messages %s received from %s", other, upgraded)
+                        .isEqualTo(MESSAGES);
+                softly.assertThat(upgraded.received(other.index()))
+                        .as("messages %s received from %s", upgraded, other)
+                        .isEqualTo(MESSAGES);
+            }
+        }));
     }
 
     /**
@@ -153,6 +169,6 @@ public class RollingUpgradeTest {
     private String views() {
         return running().stream()
                 .map(node -> node + ": " + node.view())
-                .collect(Collectors.joining(System.lineSeparator(), System.lineSeparator(), ""));
+                .collect(Collectors.joining(System.lineSeparator(), "views of the running nodes:" + System.lineSeparator(), ""));
     }
 }

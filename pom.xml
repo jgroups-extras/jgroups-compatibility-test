@@ -21,6 +21,8 @@
     <jgroups.version>5.5.8.Final</jgroups.version>
     <log4j.version>2.26.1</log4j.version>
     <testng.version>7.12.0</testng.version>
+    <assertj.version>3.27.7</assertj.version>
+    <awaitility.version>4.4.1</awaitility.version>
 
     <!-- Versions under test. Override with desired versions, if needed. -->
     <jgroups.cluster.from>5.5.0</jgroups.cluster.from>
@@ -115,6 +117,20 @@
       <groupId>org.testng</groupId>
       <artifactId>testng</artifactId>
       <version>${testng.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.assertj</groupId>
+      <artifactId>assertj-core</artifactId>
+      <version>${assertj.version}</version>
+      <scope>test</scope>
+    </dependency>
+
+    <dependency>
+      <groupId>org.awaitility</groupId>
+      <artifactId>awaitility</artifactId>
+      <version>${awaitility.version}</version>
       <scope>test</scope>
     </dependency>
   </dependencies>
