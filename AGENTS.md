@@ -1,7 +1,7 @@
 # Project Context: JGroups Compatibility Test
 
 A harness and a test suite that run mixed-version JGroups clusters to catch wire-compatibility breaks between
-releases. Java 25, Maven, TestNG.
+releases. Java 25, Maven, JUnit Jupiter.
 
 ## How it works
 - Each node is a child JVM whose classpath holds the harness agent, the log4j jars and exactly one JGroups version.
@@ -49,7 +49,9 @@ attributes present in 5.5.0.
 - Concurrency belongs in the test: run blocking calls on another thread and wait with Awaitility's `await()`.
   Harness code in `src/main` waits with `Util.waitUntil`, because Awaitility is a test dependency.
   Never sleep, and never block without a timeout.
-- Tests assert with AssertJ's `assertThat`, never with TestNG's `Assert`.
+- Tests assert with AssertJ's `assertThat`, never with JUnit's `Assertions`.
+- A test class gets its cluster from a `static` `JGroupsClusterExtension` field, built by a lambda written in the test
+  class, because `JGroupsClusterBuilder.build()` names the cluster and its log directory after its caller.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the
   contract, never how. `@param`, `@return` and `@throws` on every method.
 

@@ -20,7 +20,7 @@
     <!-- Dependencies versions -->
     <jgroups.version>5.5.8.Final</jgroups.version>
     <log4j.version>2.26.1</log4j.version>
-    <testng.version>7.12.0</testng.version>
+    <junit.version>6.2.0-M1</junit.version>
     <assertj.version>3.27.7</assertj.version>
     <awaitility.version>4.4.1</awaitility.version>
 
@@ -31,6 +31,7 @@
     <!-- Test properties -->
     <jgroups.log.level>INFO</jgroups.log.level>
     <jgroups.tests.jvmargs>
+      --sun-misc-unsafe-memory-access=allow
       -Dlog4j.configurationFile=${project.build.testOutputDirectory}/log4j2.xml
       -Djava.net.preferIPv4Stack=true
       -Djgroups.log.level=${jgroups.log.level}
@@ -85,6 +86,18 @@
     <url>https://github.com/jgroups-extras/jgroups-compatibility-test/issues</url>
   </issueManagement>
 
+  <dependencyManagement>
+    <dependencies>
+      <dependency>
+        <groupId>org.junit</groupId>
+        <artifactId>junit-bom</artifactId>
+        <version>${junit.version}</version>
+        <type>pom</type>
+        <scope>import</scope>
+      </dependency>
+    </dependencies>
+  </dependencyManagement>
+
   <dependencies>
     <dependency>
       <groupId>org.jgroups</groupId>
@@ -104,19 +117,10 @@
       <version>${log4j.version}</version>
     </dependency>
 
-    <!-- TestNG logs through SLF4J -->
-    <dependency>
-      <groupId>org.apache.logging.log4j</groupId>
-      <artifactId>log4j-slf4j2-impl</artifactId>
-      <version>${log4j.version}</version>
-      <scope>test</scope>
-    </dependency>
-
     <!-- Test dependencies -->
     <dependency>
-      <groupId>org.testng</groupId>
-      <artifactId>testng</artifactId>
-      <version>${testng.version}</version>
+      <groupId>org.junit.jupiter</groupId>
+      <artifactId>junit-jupiter</artifactId>
       <scope>test</scope>
     </dependency>
 
@@ -275,12 +279,6 @@
             <jgroups.cluster.to>${jgroups.cluster.to}</jgroups.cluster.to>
             <maven.repo.local>${settings.localRepository}</maven.repo.local>
           </systemPropertyVariables>
-          <properties>
-            <property>
-              <name>listener</name>
-              <value>org.jgroups.compatibility.internal.logging.TestNameListener</value>
-            </property>
-          </properties>
           <argLine>${argLine}</argLine>
           <!-- Disable modular classpath -->
           <useModulePath>false</useModulePath>

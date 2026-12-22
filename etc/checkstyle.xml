@@ -79,12 +79,6 @@
             <property name="message" value="Use an explicit type instead of var"/>
             <property name="ignoreComments" value="true"/>
         </module>
-
-        <!-- In TestNG a test is a group of classes, so it's always better to use @AfterClass and @BeforeClass -->
-        <module name="RegexpSinglelineJava">
-            <property name="format" value="@AfterTest|@BeforeTest"/>
-            <property name="message" value="In TestNG a test is a group of classes, so it's always better to use @AfterClass and @BeforeClass"/>
-        </module>
     </module>
 
     <!-- Javadoc always in block form -->

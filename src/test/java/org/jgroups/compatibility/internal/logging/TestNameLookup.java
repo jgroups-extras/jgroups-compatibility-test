@@ -18,7 +18,15 @@ public final class TestNameLookup implements StrLookup {
 
     private static volatile String testName;
 
-    static void set(String name) {
+    /**
+     * Names the test class running, for every log event from then on.
+     * <p>
+     * The name holds until the next call, from any thread.
+     * </p>
+     *
+     * @param name the fully qualified name of the test class.
+     */
+    public static void set(String name) {
         testName = name;
     }
 

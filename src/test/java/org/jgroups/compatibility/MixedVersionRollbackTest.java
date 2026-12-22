@@ -3,12 +3,13 @@ package org.jgroups.compatibility;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 
+import org.jgroups.compatibility.internal.JGroupsClusterExtension;
+
 import java.time.Duration;
 
 import org.awaitility.core.ConditionTimeoutException;
-import org.testng.annotations.AfterClass;
-import org.testng.annotations.BeforeClass;
-import org.testng.annotations.Test;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.RegisterExtension;
 
 /**
  * Verifies that a node on an older release joins a cluster on a newer version.
@@ -22,55 +23,56 @@ import org.testng.annotations.Test;
  * @author José Bolina
  * @since 1.0
  */
-@Test
-public class MixedVersionRollbackTest {
+final class MixedVersionRollbackTest {
 
     private static final int MESSAGES = 10;
     private static final int SMALL_PAYLOAD = 1_000;
     // Larger than FRAG2's frag_size (60K) in stacks/default-tcp.xml, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
 
-    // Built in startCluster(): TestNG instantiates every class of a scanned package, also in suites that select none
-    // of its methods, and resolving the version there would fail those suites or hide the error's message
-    private JGroupsClusterDriver cluster;
+    // The lambda's body belongs to this class, so the cluster and its log directory take this class's name
+    @RegisterExtension
+    static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
+            JGroupsClusterBuilder.configuration("stacks/default-tcp.xml")
+                    .version(JGroupsVersion.to())
+                    .size(1)
+                    .build());
 
     /**
-     * Starts the cluster on the newer version before any test method runs.
-     */
-    @BeforeClass
-    void startCluster() {
-        cluster = JGroupsClusterBuilder.configuration("stacks/default-tcp.xml")
-                .version(JGroupsVersion.to())
-                .size(1)
-                .build();
-        cluster.start();
-    }
-
-    /**
-     * Stops every node the test class started, also when a test method failed.
-     */
-    @AfterClass(alwaysRun = true)
-    void stopCluster() {
-        if (cluster != null)
-            cluster.stop();
-    }
-
-    /**
-     * Verifies that a node on the older release joins a coordinator on the newer version.
+     * Verifies that a node on the older release joins a coordinator on the newer version and exchanges messages with
+     * it in both directions.
      * <p>
-     * Both nodes must agree on the same view, with the newer node as coordinator. An older joiner that cannot decode
-     * the newer coordinator's join response, or a newer coordinator that cannot decode the older join request, never
-     * reaches this state.
+     * The messages are only sent once the join succeeded, so a failed join fails this test once, for its own cause.
      * </p>
      *
-     * @throws AssertionError if the nodes disagree on the view, the newer node is not the coordinator, or the view
-     *                        holds other members.
+     * @param cluster the cluster started on the newer version, with one node.
+     * @throws AssertionError            if the nodes disagree on the view, the newer node is not the coordinator, or
+     *                                   the view holds other members.
+     * @throws ConditionTimeoutException if the messages do not all arrive in time.
      */
-    public void testOldNodeJoinsNewCoordinator() {
-        JGroupsNodeDriver coordinator = cluster.node(0);
-        JGroupsNodeDriver joiner = cluster.add(JGroupsVersion.from());
-        joiner.start();
+    @Test
+    void testOldNodeJoinsNewCoordinatorAndExchangesMessages(JGroupsClusterDriver cluster) {
+        JGroupsNodeDriver newer = cluster.node(0);
+        JGroupsNodeDriver older = cluster.add(JGroupsVersion.from());
+        older.start();
 
+        assertJoined(newer, older);
+        assertMessagesCrossVersions(newer, older);
+    }
+
+    /**
+     * Asserts that the joiner and the coordinator form a view of exactly the two of them, led by the coordinator.
+     * <p>
+     * An older joiner that cannot decode the newer coordinator's join response, or a newer coordinator that cannot
+     * decode the older join request, never reaches this state.
+     * </p>
+     *
+     * @param coordinator the node on the newer version the cluster started with.
+     * @param joiner      the node on the older release that joined it.
+     * @throws AssertionError if the nodes disagree on the view, the coordinator does not lead it, or the view holds
+     *                        other members.
+     */
+    private static void assertJoined(JGroupsNodeDriver coordinator, JGroupsNodeDriver joiner) {
         JGroupsView view = joiner.view();
         assertThat(view)
                 .as("view of the joiner, compared with the coordinator's")
@@ -85,20 +87,18 @@ public class MixedVersionRollbackTest {
     }
 
     /**
-     * Verifies that messages between the two versions arrive intact in both directions, with the newer node as
+     * Asserts that messages between the two nodes arrive intact in both directions, with the newer node as
      * coordinator.
      * <p>
      * Each node multicasts small messages and sends unicasts larger than FRAG2's fragment size to the other node. A
      * message counts as received only if its payload arrived unchanged.
      * </p>
      *
+     * @param newer the coordinator, on the newer version.
+     * @param older the node on the older release.
      * @throws ConditionTimeoutException if the messages do not all arrive in time.
      */
-    @Test(dependsOnMethods = "testOldNodeJoinsNewCoordinator")
-    public void testMessagesCrossVersionsInBothDirections() {
-        JGroupsNodeDriver newer = cluster.node(0);
-        JGroupsNodeDriver older = cluster.node(1);
-
+    private static void assertMessagesCrossVersions(JGroupsNodeDriver newer, JGroupsNodeDriver older) {
         for (int i = 0; i < MESSAGES; i++) {
             newer.multicast(SMALL_PAYLOAD);
             newer.send(older.index(), FRAGMENTED_PAYLOAD);
