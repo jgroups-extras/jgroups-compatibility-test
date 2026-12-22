@@ -17,6 +17,8 @@ releases. Java 25, Maven, JUnit Jupiter.
 
 ## Build and test
 `-Djgroups.cluster.from=<spec>` and `-Djgroups.cluster.to=<spec>` override the versions under test.
+`-Djgroups.cluster.stack=<resource>` selects the stack nodes run, `stacks/tcp.xml` by default, or `stacks/tcp-new.xml`
+for `NAKACK4`, `UNICAST4` and `FRAG4`.
 
 A version spec is one of:
 - a release, such as `5.5.8` (`.Final` is added when there is no qualifier);
@@ -50,6 +52,8 @@ attributes present in 5.5.0.
   Harness code in `src/main` waits with `Util.waitUntil`, because Awaitility is a test dependency.
   Never sleep, and never block without a timeout.
 - Tests assert with AssertJ's `assertThat`, never with JUnit's `Assertions`.
+- A test that overrides a protocol property sets it for every stack it runs on. A property applies only to a stack
+  with that protocol, and is silently ignored by the others.
 - A test class gets its cluster from a `static` `JGroupsClusterExtension` field, built by a lambda written in the test
   class, because `JGroupsClusterBuilder.build()` names the cluster and its log directory after its caller.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the

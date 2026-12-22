@@ -1,0 +1,60 @@
+<!--
+  TCP stack with NAKACK4, UNICAST4 and FRAG4 for the cross-version compatibility tests. The timings follow
+  stacks/tcp.xml. There is no STABLE, MFC or UFC, because NAKACK4 and UNICAST4 bound their own send windows.
+  Must stay valid for 5.5.0:
+    * no protocols, attributes or value formats added after 5.5.0.
+    * jgroups.cluster.bind_port and jgroups.cluster.initial_hosts are set by the harness for each node.
+    * every other attribute reads jgroups.<protocol>.<attribute>, defaulting to the shipped value.
+-->
+<config xmlns="urn:org:jgroups">
+    <TCP bind_addr="127.0.0.1"
+         bind_port="${jgroups.cluster.bind_port}"
+         port_range="0"
+
+         diag.enabled="false"
+
+         recv_buf_size="${jgroups.tcp.recv_buf_size:0}"
+         send_buf_size="${jgroups.tcp.send_buf_size:0}"
+
+         buffered_input_stream_size="${jgroups.tcp.buffered_input_stream_size:65536}"
+         buffered_output_stream_size="${jgroups.tcp.buffered_output_stream_size:65536}"
+
+         sock_conn_timeout="${jgroups.tcp.sock_conn_timeout:300ms}"
+         tcp_nodelay="${jgroups.tcp.tcp_nodelay:false}"
+
+         bundler_type="${jgroups.tcp.bundler_type:pd}"
+         bundler.max_size="${jgroups.tcp.bundler.max_size:64K}"
+         bundler.capacity="${jgroups.tcp.bundler.capacity:16k}"
+         bundler.use_single_sender_thread="${jgroups.tcp.bundler.use_single_sender_thread:true}"
+         bundler.use_ringbuffer="${jgroups.tcp.bundler.use_ringbuffer:true}"
+
+         message_processing_policy="${jgroups.tcp.message_processing_policy:max}"
+
+         thread_pool.min_threads="${jgroups.tcp.thread_pool.min_threads:0}"
+         thread_pool.max_threads="${jgroups.tcp.thread_pool.max_threads:200}"
+         thread_pool.keep_alive_time="${jgroups.tcp.thread_pool.keep_alive_time:60s}"
+
+         use_virtual_threads="${jgroups.tcp.use_virtual_threads:true}"
+    />
+    <TCPPING initial_hosts="${jgroups.cluster.initial_hosts}"
+             port_range="0"
+             async_discovery="${jgroups.tcpping.async_discovery:true}"
+             return_entire_cache="${jgroups.tcpping.return_entire_cache:false}"
+    />
+    <MERGE3 min_interval="${jgroups.merge3.min_interval:10s}"
+            max_interval="${jgroups.merge3.max_interval:30s}"
+    />
+    <FD_SOCK2/>
+    <FD_ALL3 timeout="${jgroups.fd_all3.timeout:40s}"
+             interval="${jgroups.fd_all3.interval:5s}"
+    />
+    <VERIFY_SUSPECT2 timeout="${jgroups.verify_suspect2.timeout:1.5s}"/>
+    <NAKACK4 use_mcast_xmit="${jgroups.nakack4.use_mcast_xmit:false}"
+             capacity="${jgroups.nakack4.capacity:8192}"
+    />
+    <UNICAST4/>
+    <pbcast.GMS print_local_addr="${jgroups.gms.print_local_addr:false}"
+                join_timeout="${jgroups.gms.join_timeout:2s}"
+    />
+    <FRAG4 frag_size="${jgroups.frag4.frag_size:60K}"/>
+</config>

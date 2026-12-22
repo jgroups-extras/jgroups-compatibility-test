@@ -27,7 +27,7 @@ final class MixedVersionRollbackTest {
 
     private static final int MESSAGES = 10;
     private static final int SMALL_PAYLOAD = 1_000;
-    // Larger than FRAG2's frag_size (60K) in stacks/tcp.xml, so every message is fragmented
+    // Larger than the 60K frag_size of the stacks in stacks/, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
 
     // The lambda's body belongs to this class, so the cluster and its log directory take this class's name

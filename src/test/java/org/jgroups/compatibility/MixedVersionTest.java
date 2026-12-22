@@ -26,7 +26,7 @@ final class MixedVersionTest {
 
     private static final int MESSAGES = 10;
     private static final int SMALL_PAYLOAD = 1_000;
-    // Larger than FRAG2's frag_size (60K) in stacks/tcp.xml, so every message is fragmented
+    // Larger than the 60K frag_size of the stacks in stacks/, so every message is fragmented
     private static final int FRAGMENTED_PAYLOAD = 100_000;
 
     @RegisterExtension
