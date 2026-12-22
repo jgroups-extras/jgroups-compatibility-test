@@ -9,7 +9,8 @@
 #   2. pair: a matrix of every release -> every branch that moved, plus each branch -> the next one in
 #      JGROUPS_BRANCHES. Each job calls run-pair.yml with the built jars, restores the Maven cache and runs the
 #      suite on the pair. Nothing runs when no branch moved.
-#   3. tag: moves the nightly tag to the tested commit, where the README badges read the pairs' results.
+#   3. badges: writes the result of each pair that ran to the badges branch, one shields endpoint file per pair,
+#      where the README badges read it. A pair that did not run keeps its last result.
 name: Nightly
 
 on:
@@ -146,19 +147,45 @@ jobs:
       releases: ${{ needs.list.outputs.releases }}
       jars: jgroups-builds
 
-  # The README badges read the pairs' check runs from this tag, so a later commit to main doesn't hide them
-  tag:
-    name: Tag the tested commit
-    needs: list
-    if: needs.list.outputs.branches != '[]'
+  # One file per pair instead of check runs on a commit.
+  # Every nightly runs on the same commit of main.
+  # A badge built from check runs stays red while any nightly on that commit failed the pair.
+  badges:
+    name: Record the results
+    needs: pair
+    # Also when a pair failed, which is the result to record
+    if: always() && needs.pair.result != 'skipped'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
-      contents: write
+      actions: read # the run's jobs
+      contents: write # the push to the badges branch
     steps:
-      - name: Move the nightly tag
+      # For the script
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      # With the credentials, for the push
+      - name: Checkout the badges branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          ref: badges
+          path: badges
+
+      - name: Write the result of each pair
         env:
           GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/pair-badges.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" badges
+
+      - name: Push the results
+        working-directory: badges
         run: |
-          gh api -X PATCH "repos/$GITHUB_REPOSITORY/git/refs/tags/nightly" -f sha="$GITHUB_SHA" -F force=true \
-            || gh api -X POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref=refs/tags/nightly -f sha="$GITHUB_SHA"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- '*.json'
+          if ! git diff --cached --quiet; then
+            git commit --quiet -m "Nightly results of run $GITHUB_RUN_ID"
+            git push origin HEAD:badges
+          fi
