@@ -226,6 +226,7 @@ final class ForkedNode implements JGroupsNodeDriver {
                 codeSource(org.apache.logging.log4j.core.Logger.class).toString(),
                 version.classpath().toString()));
         command.add("-Djava.net.preferIPv4Stack=true");
+        // JGroups drops messages from another minor version unless the version check is off.
         command.add("-Djgroups.version.check=false");
         command.add("-Djgroups.cluster.bind_port=" + bindPort(index));
         command.add("-Djgroups.cluster.initial_hosts=" + cluster.initialHosts());

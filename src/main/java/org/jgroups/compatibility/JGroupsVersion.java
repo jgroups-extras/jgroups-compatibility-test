@@ -54,7 +54,7 @@ public final class JGroupsVersion {
      * Returns the version given by the {@value #TO_PROPERTY} system property.
      * <p>
      * This is the newer version of the pair under test, the one a rolling upgrade moves to. Naming both versions checks
-     * any pair, e.g. {@code -Djgroups.cluster.from=5.3.1 -Djgroups.cluster.to=5.3.2}, without changing a test.
+     * any pair, e.g. {@code -Djgroups.cluster.from=5.5.1 -Djgroups.cluster.to=5.5.2}, without changing a test.
      * </p>
      *
      * @return the version named by {@value #TO_PROPERTY}.

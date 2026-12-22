@@ -11,18 +11,12 @@ releases. Java 25, Maven, TestNG.
 - Node logs go to `target/compatibility/<test class>/node-*.log`. Each cluster build starts with an empty directory.
 
 ## Layout
-- `src/main/java/org/jgroups/compatibility` -- the harness: cluster builder and drivers, forked nodes, the node
-  agent and version resolution.
 - `src/main/java/org/jgroups/compatibility/operations` -- operations and protocols that run inside a node.
 - `src/main/resources/stacks` -- the stack files nodes run, such as `default-tcp.xml`.
-- `src/test/java/org/jgroups/compatibility` -- the tests.
 - `src/test/resources/log4j2.xml` -- the only logging configuration, used by the test JVM and forwarded to the nodes.
 
 ## Build and test
-- `mvn test` -- run every test with the default versions.
-- `mvn test -Dtest=<TestClass>` -- run one test class.
-- `-Djgroups.cluster.from=<spec>` and `-Djgroups.cluster.to=<spec>` override the versions under test.
-  The defaults are `from` = 5.5.0, the oldest supported release, and `to` = the JGroups dependency in the pom.
+`-Djgroups.cluster.from=<spec>` and `-Djgroups.cluster.to=<spec>` override the versions under test.
 
 A version spec is one of:
 - a release, such as `5.5.8` (`.Final` is added when there is no qualifier);
@@ -36,21 +30,15 @@ Releases are not downloaded. Fetch a missing one first with
 Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 
 ## Continuous integration
-Every workflow runs its pairs through the reusable workflow `run-pair.yml`.
-- `release-pairs.yml` -- every release pair i < j, when `src/**`, `pom.xml` or `.github/**` change.
-- `nightly.yml` -- every release against the `belaban/JGroups` branches that got pushes in the last day.
-- `manual.yml` -- one pair; `from` and `to` are each a release or `owner/repo:ref`.
-
 A source is built and passed as a jar path, never installed: both sides can share a snapshot version.
 
 ## Versions
-- **Supported:** 5.5.0 and later. Patch and minor releases from 5.5.0 on must stay compatible with each other.
-- **Runnable:** releases with `-Djgroups.version.check` (5.2.23+ and 5.3.1+). Older known breaks are run there to
-  check that the harness still detects them.
+Every version under test, `from` and `to`, is 5.5.0 or later. Patch and minor releases from 5.5.0 on must stay
+compatible with each other.
 
 The harness compiles against the pom's JGroups version, so the compiler does not guard node-side code.
-Everything that runs inside a node (`NodeAgent`, `operations`, the stack file) must only use API and protocol
-attributes present on the oldest runnable release.
+Everything that runs inside a node (`NodeAgent`, `operations`, the stack files) must only use API and protocol
+attributes present in 5.5.0.
 
 ## Conventions
 - Never use `var`.
@@ -62,7 +50,6 @@ attributes present on the oldest runnable release.
   Never sleep, and never block without a timeout.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the
   contract, never how. `@param`, `@return` and `@throws` on every method.
-- Use `--` and `->` instead of em-dash and arrow symbols in code, comments and docs.
 
 ## Reviewing
 When reviewing pull requests, read and follow REVIEW.md.

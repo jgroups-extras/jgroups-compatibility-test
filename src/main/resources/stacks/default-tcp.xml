@@ -1,7 +1,7 @@
 <!--
   TCP stack for the cross-version compatibility tests.
-  Must stay valid for the oldest runnable release (5.2.23):
-    * no time units in values, no attributes added after that release.
+  Must stay valid for 5.5.0:
+    * no attributes or value formats added after 5.5.0.
     * jgroups.cluster.bind_port and jgroups.cluster.initial_hosts are set by the harness for each node.
 -->
 <config xmlns="urn:org:jgroups">

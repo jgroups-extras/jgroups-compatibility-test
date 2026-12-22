@@ -11,9 +11,8 @@ from running on a version it claims to run on. Style, naming and refactoring sug
   - timeouts or exceptions that are swallowed, logged or retried until the test passes;
   - failures detected from log output instead of state and behaviour.
 - **Node-side API.** Code that runs inside a node (`NodeAgent`, `operations`, the stack files in `stacks/`) must work
-  on the oldest runnable release. The compiler only sees the pom's JGroups version, so check every JGroups class,
-  method and protocol attribute used there against the oldest release. Stack attributes must not use time units
-  or attributes added after that release.
+  on 5.5.0. The compiler only sees the pom's JGroups version, so check every JGroups class, method and protocol
+  attribute used there against 5.5.0.
 - **One JGroups per node.** A node's classpath holds exactly one JGroups version. Flag changes that could put the
   harness's own JGroups dependency on a node, or resolve a version spec to a different jar than the one named.
 - **Node lifecycle.** Every forked node is stopped when a test ends, also on failure. Flag leaked processes,
@@ -24,8 +23,8 @@ from running on a version it claims to run on. Style, naming and refactoring sug
   single test belongs in the test or in an operation.
 
 ## Documentation
-Check whether the change affects AGENTS.md: build and run commands, workflows, version spec forms, version
-ranges or conventions. If it does and the file was not updated, report it. This finding does not count toward the Nit cap.
+Check whether the change affects AGENTS.md or REVIEW.md: build and run commands, workflows, version spec forms,
+version ranges or conventions. If it does and the files were not updated, report it. This finding does not count toward the Nit cap.
 
 ## Cap the nits
 Report at most five Nits per review. If you found more, say "plus N similar items" in the summary.
@@ -33,5 +32,5 @@ If everything you found is a Nit, lead the summary with "No blocking issues."
 
 ## Do not report
 - Anything checkstyle already enforces (`etc/checkstyle.xml`).
-- Older JGroups API used on purpose in node-side code because the newer API is missing on older releases.
+- Older JGroups API used on purpose in node-side code because the newer API is missing in 5.5.0.
 - Fixed ports and sequential test classes. They are deliberate.
