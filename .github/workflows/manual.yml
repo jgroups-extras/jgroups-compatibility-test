@@ -1,8 +1,8 @@
-# Tests one pair of JGroups versions on demand, e.g. a branch under development against the release it must stay
-# compatible with.
+# Tests one pair of JGroups versions on one stack on demand, such as a branch under development against the release
+# it must stay compatible with.
 #
-# The inputs go to run-pair.yml as they are.
-# It fetches a release, or clones and builds an owner/repo:ref (a branch or a tag), for each side, then runs the suite on the pair.
+# The inputs go to run-pair.yml as they are. It fetches a release, or clones and builds an owner/repo:ref (a branch or
+# a tag), for each side, then runs the suite on the pair.
 name: Manual
 
 on:
@@ -21,6 +21,15 @@ on:
         required: false
         type: string
         default: ''
+      # The options must match STACKS in run-pair.yml, which a choice input cannot read
+      stack:
+        description: 'The stack to run'
+        required: true
+        type: choice
+        default: stacks/tcp.xml
+        options:
+          - stacks/tcp.xml
+          - stacks/tcp-new.xml
 
 permissions:
   contents: read
@@ -36,3 +45,4 @@ jobs:
       from: ${{ inputs.from }}
       to: ${{ inputs.to }}
       test: ${{ inputs.test }}
+      stack: ${{ inputs.stack }}

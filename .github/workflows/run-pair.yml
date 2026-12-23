@@ -1,8 +1,11 @@
-# Runs the suite on one pair of JGroups versions. Called by the other workflows, one job per pair.
+# Runs the suite on one pair of JGroups versions. The other workflows call it once per pair.
 #
-# Flow: restores the Maven cache the list jobs fill, fetches the from and the to version (a release, a jar the caller
-# built, or an owner/repo:ref cloned and built here), runs the suite on them with DEBUG node logs and, when it fails, reports the failed tests as a check run and keeps
-# the reports and node logs as an artifact.
+# Flow:
+#   1. stacks: lists the stacks to run, the one given as input or every stack in STACKS.
+#   2. run: one job per stack, each on its own runner. It restores the Maven cache the list jobs fill, fetches the
+#      from and the to version (a release, a jar the caller built, or an owner/repo:ref cloned and built here) and
+#      runs the suite on them with DEBUG node logs. When the suite fails, it reports the failed tests as a check run
+#      and keeps the reports and node logs as an artifact, both named after the pair and the stack.
 name: Run a pair
 
 on:
@@ -31,19 +34,54 @@ on:
         required: false
         type: string
         default: ''
+      stack:
+        description: 'The stack to run, one of STACKS. Empty runs every stack.'
+        required: false
+        type: string
+        default: ''
 
 defaults:
   run:
     shell: bash
 
+env:
+  # Every stack the suite runs on, as a JSON array. A pair runs each of them in its own job
+  STACKS: '["stacks/tcp.xml", "stacks/tcp-new.xml"]'
+
 jobs:
+  # The matrix of the run job cannot read env, so this job hands it the list
+  stacks:
+    name: Stacks
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    outputs:
+      stacks: ${{ steps.stacks.outputs.stacks }}
+    steps:
+      - name: List the stacks
+        id: stacks
+        env:
+          STACK: ${{ inputs.stack }}
+        run: |
+          if [[ -n "$STACK" ]]; then
+            echo "stacks=$(jq -nc --arg stack "$STACK" '[$stack]')" >> "$GITHUB_OUTPUT"
+          else
+            echo "stacks=$STACKS" >> "$GITHUB_OUTPUT"
+          fi
+
   run:
     name: Run
+    needs: stacks
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
       checks: write # the test report check run
+    strategy:
+      # A failed stack leaves the others running, so the pair reports every stack that fails
+      fail-fast: false
+      matrix:
+        stack: ${{ fromJSON(needs.stacks.outputs.stacks) }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -62,7 +100,7 @@ jobs:
             .github/scripts/jgroups-releases.sh > releases.txt
           fi
 
-      # Before setup-java: the poms of the built sources are part of the Maven cache key
+      # Before setup-java, because the poms of the built sources are part of the Maven cache key
       - name: Download the built sources
         if: inputs.jars != ''
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -76,12 +114,12 @@ jobs:
           java-version: 25
           distribution: temurin
           cache: maven
-          # The same key the list jobs compute: the release list and, from the nightly, the poms of the built branches
+          # The same key the list jobs compute, from the release list and, in the nightly, the poms of the built branches
           cache-dependency-path: |
             pom.xml
             releases.txt
             target/jgroups/*/pom.xml
-          # The list jobs fill the cache. A pair only reads it
+          # The list jobs fill the cache, and a pair only reads it
           cache-read-only: true
 
       - name: Fetch the from version
@@ -105,25 +143,27 @@ jobs:
         env:
           FROM: ${{ steps.from.outputs.version }}
           TO: ${{ steps.to.outputs.version }}
-          SPECS: ${{ inputs.from }}-to-${{ inputs.to }}
+          STACK: ${{ matrix.stack }}
+          RUN: ${{ inputs.from }}-to-${{ inputs.to }}-${{ matrix.stack }}
           TEST: ${{ inputs.test }}
         run: |
-          # Artifact names cannot hold the / and : of a source
-          echo "name=$(printf '%s' "$SPECS" | tr -c 'A-Za-z0-9._-' '_')" >> "$GITHUB_OUTPUT"
+          # Artifact names cannot hold the / and : of a source or a stack
+          echo "name=$(printf '%s' "$RUN" | tr -c 'A-Za-z0-9._-' '_')" >> "$GITHUB_OUTPUT"
 
           # DEBUG, so the node logs of a failed run hold enough to find out why
           mvn --batch-mode --no-transfer-progress test -Djgroups.log.level=DEBUG \
             -Djgroups.cluster.from="$FROM" \
             -Djgroups.cluster.to="$TO" \
+            -Djgroups.cluster.stack="$STACK" \
             ${TEST:+-Dtest="$TEST"}
 
-      # Not when the suite failed before running a test, e.g. a checkstyle violation
+      # Not when the suite failed before running a test, such as on a checkstyle violation
       - name: Report the failed tests
         if: failure() && hashFiles('target/surefire-reports/TEST-*.xml') != ''
         uses: ScalableCapital/action-surefire-report@4004a71652495d6ed111f5b717c2cf9aa0f37627 # v2
         with:
           report_mode: check-run
-          check_name: 'Report (${{ inputs.from }} -> ${{ inputs.to }})'
+          check_name: 'Report (${{ inputs.from }} -> ${{ inputs.to }}, ${{ matrix.stack }})'
           report_paths: target/surefire-reports/TEST-*.xml
 
       - name: Keep the reports and logs
@@ -136,4 +176,3 @@ jobs:
             target/compatibility/**/*.log
           if-no-files-found: warn
           retention-days: 14
-

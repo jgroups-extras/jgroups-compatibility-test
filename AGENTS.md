@@ -33,6 +33,8 @@ Test classes run one at a time: nodes bind fixed TCP and JMX ports.
 
 ## Continuous integration
 A source is built and passed as a jar path, never installed: both sides can share a snapshot version.
+`run-pair.yml` runs each pair on every stack in its `STACKS`, one job each. A caller's matrix lists only pairs,
+never stacks, and a new stack in `stacks/` is added to `STACKS` and to the choice in `manual.yml`.
 
 ## Versions
 Every version under test, `from` and `to`, is 5.5.0 or later. Patch and minor releases from 5.5.0 on must stay

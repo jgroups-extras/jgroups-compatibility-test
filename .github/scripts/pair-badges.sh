@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Writes the result of each pair in a workflow run as a shields endpoint file, which the README badges read.
-# Only a successful pair is passing. A pair that did not run gets no file and keeps its last result.
+# A pair runs one job per stack. It is passing when every stack job succeeded and failing when any of them failed or
+# was cancelled. A pair that did not run on every stack gets no file and keeps its last result.
 # Usage: pair-badges.sh <owner/repo> <run id> <output directory>
 set -euo pipefail
 
@@ -26,7 +27,7 @@ write_badge() {
   jq -n --arg message "$2" --arg color "$3" '{schemaVersion: 1, label: "", message: $message, color: $color}' > "$1"
 }
 
-PAIR_PATTERN='^Pair \((.+), (.+)\) / Run$'
+PAIR_PATTERN='^Pair \((.+), (.+)\) / Run \(.+\)$'
 
 mkdir -p "$OUTPUT"
 
@@ -34,26 +35,45 @@ mkdir -p "$OUTPUT"
 JOBS=$(mktemp)
 list_jobs > "$JOBS"
 
+# The result of each pair over its stack jobs, which is passing, failing or skipped, keyed by "<from><tab><to>"
+declare -A RESULTS=()
+
 while IFS=$'\t' read -r name conclusion; do
   if [[ ! "$name" =~ $PAIR_PATTERN ]]; then
     continue
   fi
-  from="${BASH_REMATCH[1]}"
-  to="${BASH_REMATCH[2]}"
-  # Named like the pair's log artifact, without the / and : of a source
-  file="$OUTPUT/$(printf '%s' "$from-to-$to" | tr -c 'A-Za-z0-9._-' '_').json"
+  pair="${BASH_REMATCH[1]}"$'\t'"${BASH_REMATCH[2]}"
 
   case "$conclusion" in
-    success)
+    success) result=passing ;;
+    skipped | '') result=skipped ;;
+    *) result=failing ;;
+  esac
+
+  # A failed stack fails the pair, a stack that did not run leaves it unknown, and only all passing passes it
+  case "${RESULTS[$pair]:-passing}/$result" in
+    failing/* | */failing) RESULTS[$pair]=failing ;;
+    skipped/* | */skipped) RESULTS[$pair]=skipped ;;
+    *) RESULTS[$pair]=passing ;;
+  esac
+done < "$JOBS"
+
+for pair in "${!RESULTS[@]}"; do
+  IFS=$'\t' read -r from to <<< "$pair"
+  # Without the / and : of a source
+  file="$OUTPUT/$(printf '%s' "$from-to-$to" | tr -c 'A-Za-z0-9._-' '_').json"
+
+  case "${RESULTS[$pair]}" in
+    passing)
       write_badge "$file" passing brightgreen
       ;;
-    skipped | '')
-      echo "Pair ($from, $to) did not run, its badge keeps its last result"
-      continue
-      ;;
-    *)
+    failing)
       write_badge "$file" failing red
       ;;
+    skipped)
+      echo "Pair ($from, $to) did not run on every stack, its badge keeps its last result"
+      continue
+      ;;
   esac
-  echo "Pair ($from, $to): $conclusion -> $file"
-done < "$JOBS"
+  echo "Pair ($from, $to): ${RESULTS[$pair]} -> $file"
+done
