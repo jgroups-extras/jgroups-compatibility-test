@@ -207,6 +207,17 @@ final class ForkedNode implements JGroupsNodeDriver {
     }
 
     @Override
+    public <T> T query(JGroupsQuery<T> query) {
+        requireRunning();
+        JMXConnector running = connector;
+        try {
+            return query.apply(running.getMBeanServerConnection(), cluster.configuration().name());
+        } catch (Exception e) {
+            throw new IllegalStateException(String.format("%s failed to query %s", this, query), e);
+        }
+    }
+
+    @Override
     public String toString() {
         return String.format("node-%d (%s%s)", index, version, isRunning() ? ", " + name : "");
     }

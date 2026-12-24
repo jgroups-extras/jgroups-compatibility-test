@@ -7,6 +7,7 @@ import org.jgroups.Message;
 import org.jgroups.Receiver;
 import org.jgroups.Version;
 import org.jgroups.View;
+import org.jgroups.jmx.JmxConfigurator;
 import org.jgroups.util.NameCache;
 
 import java.lang.management.ManagementFactory;
@@ -14,7 +15,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.LongAdder;
 
 import javax.management.ObjectName;
 import javax.management.StandardMBean;
@@ -45,7 +45,7 @@ final class NodeAgent {
      * @param args the stack file, as a classpath resource.
      * @throws Exception if the channel cannot be created or the MBean cannot be registered.
      */
-    public static void main(String[] args) throws Exception {
+    static void main(String[] args) throws Exception {
         // Exits as soon as the JVM that forked this one is gone, also if it was killed.
         ProcessHandle.current().parent().ifPresent(parent ->
                 parent.onExit().thenRun(() -> Runtime.getRuntime().halt(1)));
@@ -57,49 +57,6 @@ final class NodeAgent {
                 .registerMBean(new StandardMBean(node, Control.class), new ObjectName(OBJECT_NAME));
         node.closed.await();
         System.exit(0);
-    }
-
-    /**
-     * Returns whether a message's payload still follows the pattern it was sent with.
-     *
-     * @param message the received message.
-     * @return {@code true} if every byte of the payload is unchanged.
-     */
-    private static boolean isIntact(Message message) {
-        byte[] array = message.getArray();
-        int offset = message.getOffset();
-        for (int i = 0; i < message.getLength(); i++) {
-            if (array[offset + i] != patternAt(i))
-                return false;
-        }
-        return true;
-    }
-
-    /**
-     * Returns the expected payload byte at a position.
-     * <p>
-     * 251 is prime, so a shifted or truncated payload does not match the pattern by chance.
-     * </p>
-     *
-     * @param position the position in the payload.
-     * @return the byte expected at that position.
-     */
-    private static byte patternAt(int position) {
-        return (byte) (position % 251);
-    }
-
-    /**
-     * Creates a payload of the given size filled with the pattern receivers check.
-     *
-     * @param size the payload size in bytes.
-     * @return the payload.
-     */
-    private static byte[] payload(int size) {
-        byte[] payload = new byte[size];
-        for (int i = 0; i < size; i++) {
-            payload[i] = patternAt(i);
-        }
-        return payload;
     }
 
     /**
@@ -120,10 +77,11 @@ final class NodeAgent {
         String name();
 
         /**
-         * Connects the node's channel to the cluster and returns once it has joined.
+         * Registers the node's channel and protocols in JMX under the cluster name, then connects the channel to the
+         * cluster and returns once it has joined.
          *
          * @param cluster the cluster name.
-         * @throws Exception if the channel cannot connect.
+         * @throws Exception if the channel cannot be registered or cannot connect.
          */
         void connect(String cluster) throws Exception;
 
@@ -137,26 +95,37 @@ final class NodeAgent {
 
         /**
          * Sends one message to every member of the cluster.
+         * <p>
+         * Multicasts are numbered in the order this node sends them, also when several threads send at once.
+         * </p>
          *
-         * @param payloadSize the size of the payload in bytes.
+         * @param payloadSize the size of the payload in bytes, at least 8.
          * @throws Exception if the message cannot be sent.
          */
         void multicast(int payloadSize) throws Exception;
 
         /**
          * Sends one message to a single member.
+         * <p>
+         * Unicasts to a member are numbered in the order this node sends them, also when several threads send at once.
+         * </p>
          *
          * @param member      the logical name of the receiving member.
-         * @param payloadSize the size of the payload in bytes.
+         * @param payloadSize the size of the payload in bytes, at least 8.
          * @throws Exception if the member is not in the current view or the message cannot be sent.
          */
         void send(String member, int payloadSize) throws Exception;
 
         /**
-         * Returns how many messages from a member this node received intact.
+         * Returns how many messages from a member this node received intact and in the order they were sent.
+         * <p>
+         * A member's multicasts and its unicasts to this node are two streams, each in its own order. Each stream stops
+         * counting at its first message that is corrupt, duplicated or out of order, and the node's log names that
+         * message.
+         * </p>
          *
          * @param member the logical name of the sending member.
-         * @return the number of intact messages received from that member.
+         * @return the number of messages counted on both streams from that member.
          */
         long received(String member);
 
@@ -192,7 +161,9 @@ final class NodeAgent {
      */
     private static final class Node implements Control {
         private final JChannel channel;
-        private final Map<String, LongAdder> received = new ConcurrentHashMap<>();
+        private final SentStream multicasts = new SentStream();
+        private final Map<String, SentStream> unicasts = new ConcurrentHashMap<>();
+        private final Map<StreamKey, ReceivedStream> received = new ConcurrentHashMap<>();
         private final CountDownLatch closed = new CountDownLatch(1);
 
         /**
@@ -206,9 +177,10 @@ final class NodeAgent {
             ch.setReceiver(new Receiver() {
                 @Override
                 public void receive(Message msg) {
-                    // Only messages whose payload arrived unchanged count as received.
-                    if (isIntact(msg))
-                        received.computeIfAbsent(String.valueOf(msg.getSrc()), k -> new LongAdder()).increment();
+                    // A multicast has no destination.
+                    // Multicasts and unicasts are ordered separately.
+                    StreamKey key = new StreamKey(String.valueOf(msg.getSrc()), msg.getDest() == null);
+                    received.computeIfAbsent(key, ReceivedStream::new).accept(msg);
                 }
             });
             this.channel = ch;
@@ -221,6 +193,8 @@ final class NodeAgent {
 
         @Override
         public void connect(String cluster) throws Exception {
+            // Registered before connecting, so queries can read the protocols from the node's first view on.
+            JmxConfigurator.registerChannel(channel, ManagementFactory.getPlatformMBeanServer(), JGroupsQuery.JMX_DOMAIN, cluster, true);
             channel.connect(cluster);
         }
 
@@ -242,18 +216,21 @@ final class NodeAgent {
 
         @Override
         public void multicast(int payloadSize) throws Exception {
-            channel.send(new BytesMessage(null, payload(payloadSize)));
+            multicasts.send(channel, null, payloadSize);
         }
 
         @Override
         public void send(String member, int payloadSize) throws Exception {
-            channel.send(new BytesMessage(address(member), payload(payloadSize)));
+            unicasts.computeIfAbsent(member, k -> new SentStream())
+                    .send(channel, address(member), payloadSize);
         }
 
         @Override
         public long received(String member) {
-            LongAdder count = received.get(member);
-            return count == null ? 0 : count.sum();
+            return received.values().stream()
+                    .filter(stream -> Objects.equals(member, stream.key().sender()))
+                    .mapToLong(ReceivedStream::received)
+                    .sum();
         }
 
         @Override
@@ -287,6 +264,106 @@ final class NodeAgent {
             }
 
             throw new IllegalArgumentException(member + " is not a member of " + view);
+        }
+
+        /**
+         * Identifies one stream of messages a node receives.
+         *
+         * @param sender    the logical name of the sending member.
+         * @param multicast {@code true} for the sender's multicasts, {@code false} for its unicasts to this node.
+         */
+        private record StreamKey(String sender, boolean multicast) { }
+
+        /**
+         * Numbers the messages a node sends on one stream.
+         * <p>
+         * Safe to call from several threads at once. Messages leave in the order of their numbers.
+         * </p>
+         */
+        private static final class SentStream {
+            // Guarded by this.
+            // Identifies the number of the next message.
+            private long next;
+
+            /**
+             * Sends the next message of this stream.
+             * <p>
+             * The number is taken and the message sent under one lock, so a concurrent send cannot overtake it. This also
+             * ensures that a send and increment are performed atomically. This ensures that JGroups sees the messages in
+             * the same order we submit them.
+             * </p>
+             *
+             * @param channel     the node's channel.
+             * @param destination the receiving member, or {@code null} for a multicast.
+             * @param payloadSize the size of the payload in bytes.
+             * @throws Exception if the message cannot be sent; its number is then used by the next message.
+             */
+            public synchronized void send(JChannel channel, Address destination, int payloadSize) throws Exception {
+                channel.send(new BytesMessage(destination, HarnessPayload.create(next, payloadSize)));
+                next++;
+            }
+        }
+
+        /**
+         * Counts the messages a node receives on one stream, until the first one that is corrupt, duplicated or out of order.
+         * <p>
+         * Safe to call from several threads at once.
+         * </p>
+         */
+        private static final class ReceivedStream {
+            private final StreamKey key;
+
+            // Guarded by this.
+            // The number of the next message expected, which is also how many were counted.
+            private long next;
+            private boolean stopped;
+
+            /**
+             * Creates a stream with nothing received.
+             *
+             * @param key the stream.
+             */
+            private ReceivedStream(StreamKey key) {
+                this.key = key;
+            }
+
+            /**
+             * Returns the stream this counts.
+             *
+             * @return the stream.
+             */
+            public StreamKey key() {
+                return key;
+            }
+
+            /**
+             * Counts a received message if it is intact and the next one of the stream, and stops counting otherwise.
+             *
+             * @param message a message delivered by the channel.
+             */
+            public synchronized void accept(Message message) {
+                if (stopped)
+                    return;
+
+                boolean intact = HarnessPayload.isIntact(message);
+                if (intact && HarnessPayload.sequence(message) == next) {
+                    next++;
+                    return;
+                }
+
+                stopped = true;
+                System.out.printf("Stopped counting %s: expected message %d, received %s%n",
+                        key, next, intact ? "message " + HarnessPayload.sequence(message) : "a corrupt message");
+            }
+
+            /**
+             * Returns how many messages were counted.
+             *
+             * @return the number of messages received intact and in order before the first that was not.
+             */
+            public synchronized long received() {
+                return next;
+            }
         }
     }
 

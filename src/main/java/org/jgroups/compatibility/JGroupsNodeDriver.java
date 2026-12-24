@@ -104,15 +104,17 @@ public sealed interface JGroupsNodeDriver permits ForkedNode {
     void send(int index, int payloadSize);
 
     /**
-     * Returns how many messages from the given node this node received intact.
+     * Returns how many messages from the given node this node received intact and in the order they were sent.
      * <p>
-     * A message counts only if its payload arrives unchanged. The count covers the life of this node's JVM: it keeps
-     * growing across test methods and starts again from 0 when the node is started again. A sending node that is started
-     * again is a new member, so its messages are counted from 0 as well.
+     * The node's multicasts and its unicasts to this node are ordered separately, and each stops counting at its first
+     * message that is corrupt, duplicated or out of order. A test that expects an exact count therefore sees any of
+     * those as a count that never reaches it, and the node's log names the message. The count covers the life of this
+     * node's JVM: it keeps growing across test methods and starts again from 0 when the node is started again. A
+     * sending node that is started again is a new member, so its messages are counted from 0 as well.
      * </p>
      *
      * @param index the index of the sending node.
-     * @return the number of messages received intact from that node.
+     * @return the number of messages received intact and in order from that node.
      * @throws IllegalStateException if this node is not running.
      */
     long received(int index);
@@ -131,4 +133,18 @@ public sealed interface JGroupsNodeDriver permits ForkedNode {
      *                               failure.
      */
     <T> T execute(JGroupsOperation<T> operation);
+
+    /**
+     * Reads state of this node over its JMX connection and returns it.
+     * <p>
+     * The query runs in the test JVM against what the node exposes in JMX, such as the counters of its protocols, so
+     * reading never changes the node. State that JMX does not expose is read with {@link #execute(JGroupsOperation)}.
+     * </p>
+     *
+     * @param query the query to run.
+     * @param <T>   the type of the result.
+     * @return the query's result.
+     * @throws IllegalStateException if this node is not running or the query fails; the cause is the query's failure.
+     */
+    <T> T query(JGroupsQuery<T> query);
 }
