@@ -26,8 +26,12 @@ import javax.management.remote.JMXServiceURL;
  */
 final class ForkedNode implements JGroupsNodeDriver {
 
-    private static final int BIND_PORT_BASE = 17800;
-    private static final int JMX_PORT_BASE = 19100;
+    // Each test JVM gets its own block of ports, so test classes in parallel JVMs never share one.
+    // FD_SOCK2 binds 100 above the TCP port, so a block holds at most this many nodes.
+    private static final int PORTS_PER_BLOCK = 10;
+    private static final int PORT_OFFSET = PORTS_PER_BLOCK * Integer.getInteger("jgroups.compatibility.portBlock", 0);
+    private static final int BIND_PORT_BASE = 17800 + PORT_OFFSET;
+    private static final int JMX_PORT_BASE = 19100 + PORT_OFFSET;
     private static final Duration START_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration SIGNAL_TIMEOUT = Duration.ofSeconds(5);
@@ -64,8 +68,12 @@ final class ForkedNode implements JGroupsNodeDriver {
      * @param cluster the cluster the node belongs to.
      * @param index the index of the node in the cluster.
      * @param version the JGroups version the node runs.
+     * @throws IllegalArgumentException if the index does not fit in this test JVM's block of ports.
      */
     ForkedNode(ForkedClusterDriver cluster, int index, JGroupsVersion version) {
+        // A node beyond the block would take the ports of the next test JVM's nodes.
+        if (index >= PORTS_PER_BLOCK)
+            throw new IllegalArgumentException(String.format("node-%d does not fit in a block of %d ports", index, PORTS_PER_BLOCK));
         this.cluster = cluster;
         this.index = index;
         this.version = version;

@@ -40,6 +40,9 @@ final class FailureDetectionTest {
     // A killed node never answers, so every kill waits this long.
     private static final String VERIFY_TIMEOUT = "500ms";
     private static final Duration VIEW_TIMEOUT = Duration.ofSeconds(10);
+    // Every test forms a new cluster, and its first node waits this long to find no one.
+    // Joiners find the coordinator on loopback in milliseconds.
+    private static final String JOIN_TIMEOUT = "1s";
     // Grows only on the node that detected the kill.
     private static final JGroupsQuery<Long> SUSPECT_EVENTS = ProtocolAttribute.number("num_suspect_events", "FD_SOCK2");
 
@@ -47,7 +50,8 @@ final class FailureDetectionTest {
     static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
             JGroupsClusterBuilder.configuration(JGroupsConfiguration.asDefault("stacks/tcp.xml")
                             .property("jgroups.fd_all3.timeout", HEARTBEAT_TIMEOUT)
-                            .property("jgroups.verify_suspect2.timeout", VERIFY_TIMEOUT))
+                            .property("jgroups.verify_suspect2.timeout", VERIFY_TIMEOUT)
+                            .property("jgroups.gms.join_timeout", JOIN_TIMEOUT))
                     .version(JGroupsVersion.from())
                     .size(1)
                     .build());

@@ -65,6 +65,7 @@ public sealed interface JGroupsClusterDriver permits ForkedClusterDriver {
      *
      * @param version the version the new node runs.
      * @return the driver controlling the new node.
+     * @throws IllegalArgumentException if the cluster already holds 10 nodes, the most a cluster can hold.
      */
     JGroupsNodeDriver add(JGroupsVersion version);
 }

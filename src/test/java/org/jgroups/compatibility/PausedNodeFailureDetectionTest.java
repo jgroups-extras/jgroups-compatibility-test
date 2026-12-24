@@ -49,6 +49,9 @@ final class PausedNodeFailureDetectionTest {
     // A paused node never answers, so every pause waits this long.
     private static final String VERIFY_TIMEOUT = "500ms";
     private static final Duration VIEW_TIMEOUT = Duration.ofSeconds(15);
+    // Every test forms a new cluster, and its first node waits this long to find no one.
+    // Joiners find the coordinator on loopback in milliseconds.
+    private static final String JOIN_TIMEOUT = "1s";
     // MERGE3 checks for diverging views every 1.6 times the maximum interval.
     private static final String MERGE_MIN_INTERVAL = "1s";
     private static final String MERGE_MAX_INTERVAL = "3s";
@@ -69,7 +72,8 @@ final class PausedNodeFailureDetectionTest {
                             .property("jgroups.fd_all3.interval", HEARTBEAT_INTERVAL)
                             .property("jgroups.verify_suspect2.timeout", VERIFY_TIMEOUT)
                             .property("jgroups.merge3.min_interval", MERGE_MIN_INTERVAL)
-                            .property("jgroups.merge3.max_interval", MERGE_MAX_INTERVAL))
+                            .property("jgroups.merge3.max_interval", MERGE_MAX_INTERVAL)
+                            .property("jgroups.gms.join_timeout", JOIN_TIMEOUT))
                     .version(JGroupsVersion.from())
                     .size(1)
                     .build());

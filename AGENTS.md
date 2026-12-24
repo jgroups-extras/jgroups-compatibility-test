@@ -31,7 +31,8 @@ A version spec is one of:
 Releases are not downloaded. Fetch a missing one first with
 `mvn dependency:get -Dartifact=org.jgroups:jgroups:<version>`.
 
-Test classes run one at a time: nodes bind fixed TCP and JMX ports.
+Surefire runs two test classes at a time, one per fork. Each fork's nodes bind their own block of TCP and JMX
+ports, which holds at most 10 nodes.
 
 ## Continuous integration
 A source is built and passed as a jar path, never installed: both sides can share a snapshot version.
