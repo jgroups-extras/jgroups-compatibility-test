@@ -75,6 +75,33 @@ public sealed interface JGroupsNodeDriver permits ForkedNode {
     void kill();
 
     /**
+     * Pauses this node's JVM without closing its connections, as a long garbage collection pause would.
+     * <p>
+     * The node stops sending and processing messages, but the operating system keeps its sockets open, so the other
+     * members only notice through heartbeats. Every call that reaches the paused node, such as {@link #view()} or
+     * {@link #query(JGroupsQuery)}, blocks until it is resumed. {@link #resume()}, {@link #stop()} and {@link #kill()}
+     * still work. Pausing a paused node does nothing.
+     * </p>
+     * <p>
+     * Pausing relies on Unix signals.
+     * </p>
+     *
+     * @throws IllegalStateException if the node is not running, or the system fails to pause it.
+     */
+    void pause();
+
+    /**
+     * Resumes this node's JVM after {@link #pause()}.
+     * <p>
+     * The node continues where it stopped, with the view it held then, so it must merge back if the other members
+     * removed it meanwhile. Resuming a node that is not paused does nothing.
+     * </p>
+     *
+     * @throws IllegalStateException if the node is not running, or the system fails to resume it.
+     */
+    void resume();
+
+    /**
      * Returns the view currently installed on this node.
      * <p>
      * Comparing the views of several nodes shows whether they agree on the membership.

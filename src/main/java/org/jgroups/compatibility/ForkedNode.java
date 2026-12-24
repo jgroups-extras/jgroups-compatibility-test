@@ -30,6 +30,7 @@ final class ForkedNode implements JGroupsNodeDriver {
     private static final int JMX_PORT_BASE = 19100;
     private static final Duration START_TIMEOUT = Duration.ofSeconds(30);
     private static final Duration STOP_TIMEOUT = Duration.ofSeconds(10);
+    private static final Duration SIGNAL_TIMEOUT = Duration.ofSeconds(5);
 
     // The JMX agent's default filter (conf/management/management.properties) plus JGroups' classes.
     // This allows operations and protocol classes be serialised automatically with the Serializable interface.
@@ -49,6 +50,9 @@ final class ForkedNode implements JGroupsNodeDriver {
     private volatile Process process;
     private volatile JMXConnector connector;
     private volatile NodeAgent.Control control;
+
+    // Set between pause and the next resume, stop, or kill.
+    private volatile boolean paused;
 
     // Name of the last start.
     // Kept after stop so other nodes can still map it to this index.
@@ -134,8 +138,13 @@ final class ForkedNode implements JGroupsNodeDriver {
             return;
 
         try {
-            if (process.isAlive())
+            if (process.isAlive()) {
+                // A paused JVM never answers, so closing it would block forever.
+                if (paused)
+                    resume();
+
                 control.close();
+            }
         } catch (RuntimeException ignore) {
             // The JVM can exit before the call returns.
             // Waiting for the process below decides whether it stopped.
@@ -153,6 +162,21 @@ final class ForkedNode implements JGroupsNodeDriver {
         // The node gets no chance to leave the cluster gracefully.
         process.destroyForcibly();
         awaitExit();
+    }
+
+    @Override
+    public void pause() {
+        requireRunning();
+        // SIGSTOP freezes every thread, but the kernel keeps the sockets open.
+        signal("STOP");
+        paused = true;
+    }
+
+    @Override
+    public void resume() {
+        requireRunning();
+        signal("CONT");
+        paused = false;
     }
 
     @Override
@@ -268,6 +292,28 @@ final class ForkedNode implements JGroupsNodeDriver {
                 .start();
     }
 
+    private void signal(String signal) {
+        // The JDK can only send SIGTERM and SIGKILL, other signals needs to be sent with kill(1).
+        String command = String.format("kill -%s %d", signal, process.pid());
+        try {
+            Process kill = new ProcessBuilder("kill", "-" +  signal, Long.toString(process.pid()))
+                    .redirectErrorStream(true)
+                    .start();
+            if (!kill.waitFor(SIGNAL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS)) {
+                kill.destroyForcibly();
+                throw new IllegalStateException(String.format("%s: '%s' did not finish within %s", this, command, SIGNAL_TIMEOUT));
+            }
+
+            if (kill.exitValue() != 0)
+                throw new IllegalStateException(String.format("%s: '%s' exited with code %d", this, command, kill.exitValue()));
+        } catch (IOException e) {
+            throw new IllegalStateException(String.format("%s: '%s' failed", this, command), e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException(String.format("%s: interrupted while running '%s'", this, command), e);
+        }
+    }
+
     /**
      * Passes a system property of the test JVM on to the node, when it is set.
      * <p>
@@ -359,6 +405,7 @@ final class ForkedNode implements JGroupsNodeDriver {
             process = null;
             connector = null;
             control = null;
+            paused = false;
         }
     }
 

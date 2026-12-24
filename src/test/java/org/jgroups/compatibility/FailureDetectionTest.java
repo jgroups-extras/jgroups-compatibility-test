@@ -1,13 +1,13 @@
 package org.jgroups.compatibility;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.awaitility.Awaitility.await;
+import static org.jgroups.compatibility.internal.TestUtil.awaitView;
 
 import org.jgroups.compatibility.internal.JGroupsClusterExtension;
+import org.jgroups.compatibility.internal.Ring;
 import org.jgroups.compatibility.queries.ProtocolAttribute;
 
 import java.time.Duration;
-import java.util.Arrays;
 import java.util.List;
 
 import org.awaitility.core.ConditionTimeoutException;
@@ -89,7 +89,7 @@ final class FailureDetectionTest {
 
         coordinator.kill();
 
-        awaitView(members.subList(1, members.size()));
+        awaitView(members.subList(1, members.size()), VIEW_TIMEOUT);
         assertThat(watcher.query(SUSPECT_EVENTS))
                 .as("suspect events emitted by %s", watcher)
                 .isGreaterThan(suspectsBefore);
@@ -118,7 +118,7 @@ final class FailureDetectionTest {
 
         killed.kill();
 
-        awaitView(List.of(members.get(0), watcher, members.get(3)));
+        awaitView(List.of(members.get(0), watcher, members.get(3)), VIEW_TIMEOUT);
         assertThat(watcher.query(SUSPECT_EVENTS))
                 .as("suspect events emitted by %s", watcher)
                 .isGreaterThan(suspectsBefore);
@@ -149,70 +149,9 @@ final class FailureDetectionTest {
         members.get(2).kill();
         members.get(3).kill();
 
-        awaitView(List.of(members.get(0), watcher));
+        awaitView(List.of(members.get(0), watcher), VIEW_TIMEOUT);
         assertThat(watcher.query(SUSPECT_EVENTS))
                 .as("suspect events emitted by %s", watcher)
                 .isGreaterThan(suspectsBefore);
-    }
-
-    /**
-     * Waits until every given node has installed a view with exactly the given nodes, in the given order.
-     *
-     * @param members the nodes the view must hold, in view order; each of them must be running.
-     * @throws ConditionTimeoutException if any of the nodes has a different view at the timeout.
-     */
-    private static void awaitView(List<JGroupsNodeDriver> members) {
-        List<Integer> indices = members.stream().map(JGroupsNodeDriver::index).toList();
-        await().atMost(VIEW_TIMEOUT).untilAsserted(() -> {
-            for (JGroupsNodeDriver member : members) {
-                assertThat(member.view().members())
-                        .as("view of %s", member)
-                        .extracting(JGroupsView.Member::index)
-                        .containsExactlyElementsOf(indices);
-            }
-        });
-    }
-
-    /**
-     * The order the nodes join the cluster in, which is their order in the view.
-     * <p>
-     * Both orders alternate the versions, so every member's neighbours run the other version. They differ in which
-     * version holds each position, such as the coordinator's.
-     * </p>
-     */
-    enum Ring {
-        OLD_FIRST(0, 1, 2, 3),
-        NEW_FIRST(1, 0, 3, 2);
-
-        private final int[] order;
-
-        /**
-         * Creates a join order.
-         *
-         * @param order the indices of the nodes, in the order they join.
-         */
-        Ring(int... order) {
-            this.order = order;
-        }
-
-        /**
-         * Stops every node, then starts them one at a time in this order and waits until they agree on the view.
-         *
-         * @param cluster the cluster with two nodes on each version.
-         * @return the nodes in view order, the coordinator first.
-         * @throws IllegalStateException     if a node fails to stop or start.
-         * @throws ConditionTimeoutException if the nodes do not agree on the view in time.
-         */
-        List<JGroupsNodeDriver> form(JGroupsClusterDriver cluster) {
-            cluster.stop();
-            List<JGroupsNodeDriver> members = Arrays.stream(order).mapToObj(cluster::node).toList();
-            // The first node becomes the coordinator.
-            // Every later node joins at the end of the view.
-            for (JGroupsNodeDriver member : members) {
-                member.start();
-            }
-            awaitView(members);
-            return members;
-        }
     }
 }
