@@ -52,7 +52,7 @@
     <NAKACK4 use_mcast_xmit="${jgroups.nakack4.use_mcast_xmit:false}"
              capacity="${jgroups.nakack4.capacity:8192}"
     />
-    <UNICAST4/>
+    <UNICAST4 capacity="${jgroups.unicast4.capacity:2048}"/>
     <pbcast.GMS print_local_addr="${jgroups.gms.print_local_addr:false}"
                 join_timeout="${jgroups.gms.join_timeout:2s}"
     />

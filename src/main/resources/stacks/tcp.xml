@@ -59,9 +59,11 @@
     />
     <MFC max_credits="${jgroups.mfc.max_credits:2M}"
          min_threshold="${jgroups.mfc.min_threshold:0.4}"
+         max_block_time="${jgroups.mfc.max_block_time:5s}"
     />
     <UFC max_credits="${jgroups.ufc.max_credits:2M}"
          min_threshold="${jgroups.ufc.min_threshold:0.4}"
+         max_block_time="${jgroups.ufc.max_block_time:5s}"
     />
     <FRAG2 frag_size="${jgroups.frag2.frag_size:60K}"/>
 </config>

@@ -25,6 +25,7 @@ import java.util.Objects;
 public final class JGroupsConfiguration {
 
     public static final String STACK_PROPERTY = "jgroups.cluster.stack";
+    public static final String DEFAULT_STACK = "stacks/tcp.xml";
 
     private final String stack;
     private final Map<String, String> properties;
@@ -74,12 +75,13 @@ public final class JGroupsConfiguration {
         copy.put(Objects.requireNonNull(name, "name"), Objects.requireNonNull(value, "value"));
         return new JGroupsConfiguration(stack, Collections.unmodifiableMap(copy));
     }
+
     /**
      * Returns the stack every node runs.
      *
      * @return the stack file, as a classpath resource.
      */
-    String stack() {
+    public String stack() {
         return stack;
     }
 

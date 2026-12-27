@@ -44,8 +44,8 @@ Every version under test, `from` and `to`, is 5.5.0 or later. Patch and minor re
 compatible with each other.
 
 The harness compiles against the pom's JGroups version, so the compiler does not guard node-side code.
-Everything that runs inside a node (`NodeAgent`, `HarnessPayload`, `operations`, the stack files) must only use API
-and protocol attributes present in 5.5.0.
+Everything that runs inside a node (`NodeAgent`, `HarnessPayload`, `JGroupsView`, `operations`, the stack files) must
+only use API and protocol attributes present in 5.5.0.
 
 ## Conventions
 - Never use `var`.
@@ -59,6 +59,9 @@ and protocol attributes present in 5.5.0.
 - Tests assert with AssertJ's `assertThat`, never with JUnit's `Assertions`.
 - A test that overrides a protocol property sets it for every stack it runs on. A property applies only to a stack
   with that protocol, and is silently ignored by the others.
+- A test of behaviour that only some stacks have is annotated `@EnabledIfProtocol` with the protocols it needs, and is
+  skipped on other stacks. Its cluster runs on `JGroupsConfiguration.asDefault(JGroupsConfiguration.DEFAULT_STACK)`,
+  or on the stack the annotation names.
 - A test class gets its cluster from a `static` `JGroupsClusterExtension` field, built by a lambda written in the test
   class, because `JGroupsClusterBuilder.build()` names the cluster and its log directory after its caller.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the
