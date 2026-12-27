@@ -1,13 +1,19 @@
 package org.jgroups.compatibility.operations;
 
+import org.jgroups.Address;
 import org.jgroups.Message;
 import org.jgroups.compatibility.HarnessPayload;
 import org.jgroups.compatibility.JGroupsNodeContext;
+import org.jgroups.compatibility.JGroupsNodeDriver;
 import org.jgroups.compatibility.JGroupsOperation;
 import org.jgroups.conf.ClassConfigurator;
 import org.jgroups.stack.Protocol;
 import org.jgroups.stack.ProtocolStack;
 
+import java.util.Collection;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Predicate;
 
@@ -31,6 +37,27 @@ import java.util.function.Predicate;
 public final class Drop {
 
     private Drop() { }
+
+    /**
+     * Returns an operation that drops every message the node receives from the given nodes.
+     * <p>
+     * The node no longer hears from them, as if the network between them had failed, so its failure detection
+     * suspects them. A rule on each side, naming the nodes of the other side, splits the cluster into two partitions.
+     * </p>
+     * <p>
+     * The rule matches the senders as they are when it is added. A sender that restarts afterwards gets a new address,
+     * and the rule no longer matches its messages.
+     * </p>
+     *
+     * @param senders the nodes whose messages are dropped.
+     * @return the operation; it fails if the node does not know one of the senders.
+     * @throws IllegalArgumentException if {@code senders} is empty.
+     */
+    public static JGroupsOperation<Void> from(Collection<JGroupsNodeDriver> senders) {
+        if (senders.isEmpty())
+            throw new IllegalArgumentException("senders must name at least one node");
+        return new DropSenders(senders.stream().map(JGroupsNodeDriver::index).toList());
+    }
 
     /**
      * Returns an operation that drops the next harness messages the node receives.
@@ -247,6 +274,28 @@ public final class Drop {
             // The rule drop numbers [0, interval, 2 * interval] and so on, until `count` are dropped.
             long position = seen.getAndIncrement();
             return position % interval == 0 && position / interval < count;
+        }
+    }
+
+    /**
+     * Adds a rule that drops every message received from some nodes.
+     *
+     * @param senders the indices of the nodes whose messages are dropped.
+     */
+    private record DropSenders(List<Integer> senders) implements JGroupsOperation<Void> {
+
+        @Override
+        public Void apply(JGroupsNodeContext ctx) {
+            // Addresses cannot be serialized, so the nodes travel as indices.
+            // The node resolves them against its own view.
+            Set<Address> addresses = new HashSet<>();
+            for (Integer index : senders) {
+                addresses.add(ctx.address(index));
+            }
+
+            TransportDrop.insert(ctx.channel().getProtocolStack())
+                    .add(false, message -> addresses.contains(message.getSrc()));
+            return null;
         }
     }
 }

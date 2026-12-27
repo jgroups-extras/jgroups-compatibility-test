@@ -144,6 +144,15 @@ public abstract sealed class JGroupsView implements Serializable {
             this.subgroups = List.copyOf(subgroups);
         }
 
+        /**
+         * Returns the views the partitions held before the merge.
+         *
+         * @return one view per merged partition, in the order JGroups lists them; the list cannot be modified.
+         */
+        public List<JGroupsView> subgroups() {
+            return subgroups;
+        }
+
         @Override
         public boolean equals(Object o) {
             return super.equals(o) && subgroups.equals(((Merge) o).subgroups);
