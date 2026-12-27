@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import org.jgroups.compatibility.internal.EnabledIfProtocol;
 import org.jgroups.compatibility.internal.JGroupsClusterExtension;
+import org.jgroups.compatibility.internal.dataset.Transfer;
 import org.jgroups.compatibility.queries.ProtocolAttribute;
 import org.jgroups.protocols.MFC;
 import org.jgroups.protocols.UFC;
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Verifies that the credit-based flow control of {@code MFC} and {@code UFC} works between JGroups versions.
@@ -33,9 +34,15 @@ import org.junit.jupiter.params.provider.ValueSource;
  * sure, and asks for more until the receiver resumes.
  * </p>
  * <p>
- * The cluster has two nodes, one on the version given by {@code -Djgroups.cluster.from} and one on the version given
- * by {@code -Djgroups.cluster.to}. Every test runs with each node as the sender. Pausing a process needs Unix signals,
- * so the tests run only on Unix systems.
+ * {@code FRAG2} sits above {@code MFC} and {@code UFC}, so every fragment spends credits on its own. A fragmented
+ * {@link Transfer} has a payload larger than all the credits, so the sender runs out of credits in the middle of a
+ * message. The receiver then holds part of a message until the sender gets credits again.
+ * </p>
+ * <p>
+ * The cluster has three nodes. Index 0 runs the version given by {@code -Djgroups.cluster.from}, index 1 the version
+ * given by {@code -Djgroups.cluster.to}, and the two of them send to each other in both directions. Index 2 runs the
+ * older version and only receives multicasts, as a member that keeps up while another one is slow. Pausing a process
+ * needs Unix signals, so the tests run only on Unix systems.
  * </p>
  *
  * @author José Bolina
@@ -46,12 +53,17 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class FlowControlTest {
 
     // Small enough that a few messages spend all credits.
+    // Smaller than the payload of a fragmented transfer, so the sender always blocks in the middle of such a message.
     private static final String MAX_CREDITS = "20K";
     // A blocked sender asks for credits after this long.
     private static final String MAX_BLOCK_TIME = "500ms";
-    private static final int PAYLOAD_SIZE = 1_000;
+    // A fragment larger than the credits is never sent.
+    // Fragments below the 8000 bytes at which receivers replenish also avoid the blockings of JGRP-1659.
+    private static final int FRAGMENT_SIZE = 4_000;
     // Well past the credits, so the sender blocks while the receiver is paused.
     private static final int MESSAGES = 50;
+    // Receives every multicast and is never paused.
+    private static final int BYSTANDER = 2;
     private static final Duration BLOCK_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration DELIVERY_TIMEOUT = Duration.ofSeconds(15);
     private static final JGroupsQuery<Long> MULTICAST_BLOCKINGS = ProtocolAttribute.number("number_of_blockings", "MFC");
@@ -60,6 +72,7 @@ final class FlowControlTest {
     private static final JGroupsQuery<Long> UNICAST_BLOCKINGS = ProtocolAttribute.number("number_of_blockings", "UFC");
     private static final JGroupsQuery<Long> UNICAST_CREDIT_REQUESTS_SENT = ProtocolAttribute.number("num_credit_requests_sent", "UFC");
     private static final JGroupsQuery<Long> UNICAST_CREDIT_REQUESTS_RECEIVED = ProtocolAttribute.number("num_credit_requests_received", "UFC");
+    private static final JGroupsQuery<Long> FRAGMENTS_RECEIVED = ProtocolAttribute.number("number_of_received_fragments", "FRAG2");
 
     @RegisterExtension
     static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
@@ -67,19 +80,21 @@ final class FlowControlTest {
                             .property("jgroups.mfc.max_credits", MAX_CREDITS)
                             .property("jgroups.mfc.max_block_time", MAX_BLOCK_TIME)
                             .property("jgroups.ufc.max_credits", MAX_CREDITS)
-                            .property("jgroups.ufc.max_block_time", MAX_BLOCK_TIME))
+                            .property("jgroups.ufc.max_block_time", MAX_BLOCK_TIME)
+                            .property("jgroups.frag2.frag_size", String.valueOf(FRAGMENT_SIZE)))
                     .version(JGroupsVersion.from())
                     .size(1)
                     .build());
 
     /**
-     * Adds and starts a node on the newer version, so that index 0 runs the older version and index 1 the newer.
+     * Adds and starts a node on the newer version at index 1 and a node on the older version at index 2.
      *
      * @param cluster the cluster started on the older release, with one node.
      */
     @BeforeAll
-    static void addNode(JGroupsClusterDriver cluster) {
+    static void addNodes(JGroupsClusterDriver cluster) {
         cluster.add(JGroupsVersion.to()).start();
+        cluster.add(JGroupsVersion.from()).start();
     }
 
     /**
@@ -89,24 +104,35 @@ final class FlowControlTest {
      * sends {@code CREDIT_REQUEST} after each {@code max_block_time}. Once the receiver resumes, it delivers every
      * message, answers the credit requests, and the sender sends the rest.
      * </p>
+     * <p>
+     * {@code MFC} sends a multicast only while every member has credits for it, so the one slow member blocks the
+     * sender even though the bystander keeps up. The bystander replenishes as it receives, so the sender asks only the
+     * slow member for credits.
+     * </p>
      *
-     * @param senderIndex the index of the sender, the other node receives.
-     * @param cluster     the cluster with one node on each version.
-     * @throws AssertionError            if the sender finished while the receiver was paused, or did not block.
-     * @throws ConditionTimeoutException if the sender asks for no credits, or the receiver does not get every message
-     *                                   and credit request in time.
+     * @param transfer the sender, the receiver and the payload size.
+     * @param cluster  the cluster with the two transfer nodes and the bystander.
+     * @throws AssertionError            if the sender finished while the receiver was paused, did not block, or asked
+     *                                   the bystander for credits.
+     * @throws ConditionTimeoutException if the sender asks for no credits, or the receiver does not get every message,
+     *                                   fragment and credit request in time.
      */
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    void testMulticastSenderBlocksOnSlowReceiver(int senderIndex, JGroupsClusterDriver cluster) {
-        JGroupsNodeDriver sender = cluster.node(senderIndex);
-        JGroupsNodeDriver receiver = cluster.node(1 - senderIndex);
+    @EnumSource(Transfer.class)
+    void testMulticastSenderBlocksOnSlowReceiver(Transfer transfer, JGroupsClusterDriver cluster) {
+        JGroupsNodeDriver sender = transfer.sender(cluster);
+        JGroupsNodeDriver receiver = transfer.receiver(cluster);
+        int payloadSize = transfer.payloadSize();
 
         // The cluster lives through every test, so all counts are compared with their values before.
         long receivedBefore = receiver.received(sender.index());
+        long fragmentsBefore = receiver.query(FRAGMENTS_RECEIVED);
         long blockingsBefore = sender.query(MULTICAST_BLOCKINGS);
         long requestsSentBefore = sender.query(MULTICAST_CREDIT_REQUESTS_SENT);
         long requestsReceivedBefore = receiver.query(MULTICAST_CREDIT_REQUESTS_RECEIVED);
+        JGroupsNodeDriver bystander = cluster.node(BYSTANDER);
+        long bystanderReceivedBefore = bystander.received(sender.index());
+        long bystanderRequestsBefore = bystander.query(MULTICAST_CREDIT_REQUESTS_RECEIVED);
 
         // Freeze the receiver.
         // It neither delivers nor sends credits.
@@ -116,7 +142,7 @@ final class FlowControlTest {
             // The sends block once the credits are spent, so they run on another thread.
             sending = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < MESSAGES; i++) {
-                    sender.multicast(PAYLOAD_SIZE);
+                    sender.multicast(payloadSize);
                 }
             });
 
@@ -144,10 +170,20 @@ final class FlowControlTest {
             assertThat(receiver.query(MULTICAST_CREDIT_REQUESTS_RECEIVED))
                     .as("MFC credit requests received by %s", receiver)
                     .isGreaterThan(requestsReceivedBefore);
+            assertThat(receiver.query(FRAGMENTS_RECEIVED))
+                    .as("FRAG2 fragments %s received", receiver)
+                    .isEqualTo(fragmentsBefore + (long) transfer.fragments(FRAGMENT_SIZE) * MESSAGES);
+            assertThat(bystander.received(sender.index()))
+                    .as("messages %s received from %s", bystander, sender)
+                    .isEqualTo(bystanderReceivedBefore + MESSAGES);
         });
         assertThat(sender.query(MULTICAST_BLOCKINGS))
                 .as("MFC blockings of %s", sender)
                 .isGreaterThan(blockingsBefore);
+        // The bystander always had credits left, so the sender never asked it.
+        assertThat(bystander.query(MULTICAST_CREDIT_REQUESTS_RECEIVED))
+                .as("MFC credit requests received by %s", bystander)
+                .isEqualTo(bystanderRequestsBefore);
     }
 
     /**
@@ -158,20 +194,22 @@ final class FlowControlTest {
      * message, answers the credit requests, and the sender sends the rest.
      * </p>
      *
-     * @param senderIndex the index of the sender, the other node receives.
-     * @param cluster     the cluster with one node on each version.
+     * @param transfer the sender, the receiver and the payload size.
+     * @param cluster  the cluster with one node on each version.
      * @throws AssertionError            if the sender finished while the receiver was paused, or did not block.
-     * @throws ConditionTimeoutException if the sender asks for no credits, or the receiver does not get every message
-     *                                   and credit request in time.
+     * @throws ConditionTimeoutException if the sender asks for no credits, or the receiver does not get every message,
+     *                                   fragment and credit request in time.
      */
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    void testUnicastSenderBlocksOnSlowReceiver(int senderIndex, JGroupsClusterDriver cluster) {
-        JGroupsNodeDriver sender = cluster.node(senderIndex);
-        JGroupsNodeDriver receiver = cluster.node(1 - senderIndex);
+    @EnumSource(Transfer.class)
+    void testUnicastSenderBlocksOnSlowReceiver(Transfer transfer, JGroupsClusterDriver cluster) {
+        JGroupsNodeDriver sender = transfer.sender(cluster);
+        JGroupsNodeDriver receiver = transfer.receiver(cluster);
+        int payloadSize = transfer.payloadSize();
 
         // The cluster lives through every test, so all counts are compared with their values before.
         long receivedBefore = receiver.received(sender.index());
+        long fragmentsBefore = receiver.query(FRAGMENTS_RECEIVED);
         long blockingsBefore = sender.query(UNICAST_BLOCKINGS);
         long requestsSentBefore = sender.query(UNICAST_CREDIT_REQUESTS_SENT);
         long requestsReceivedBefore = receiver.query(UNICAST_CREDIT_REQUESTS_RECEIVED);
@@ -184,7 +222,7 @@ final class FlowControlTest {
             // The sends block once the credits are spent, so they run on another thread.
             sending = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < MESSAGES; i++) {
-                    sender.send(receiver.index(), PAYLOAD_SIZE);
+                    sender.send(receiver.index(), payloadSize);
                 }
             });
 
@@ -212,6 +250,9 @@ final class FlowControlTest {
             assertThat(receiver.query(UNICAST_CREDIT_REQUESTS_RECEIVED))
                     .as("UFC credit requests received by %s", receiver)
                     .isGreaterThan(requestsReceivedBefore);
+            assertThat(receiver.query(FRAGMENTS_RECEIVED))
+                    .as("FRAG2 fragments %s received", receiver)
+                    .isEqualTo(fragmentsBefore + (long) transfer.fragments(FRAGMENT_SIZE) * MESSAGES);
         });
         assertThat(sender.query(UNICAST_BLOCKINGS))
                 .as("UFC blockings of %s", sender)

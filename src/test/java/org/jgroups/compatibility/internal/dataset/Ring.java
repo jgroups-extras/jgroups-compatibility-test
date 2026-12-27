@@ -1,4 +1,4 @@
-package org.jgroups.compatibility.internal;
+package org.jgroups.compatibility.internal.dataset;
 
 import static org.jgroups.compatibility.internal.TestUtil.awaitView;
 

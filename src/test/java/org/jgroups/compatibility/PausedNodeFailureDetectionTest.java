@@ -6,7 +6,7 @@ import static org.jgroups.compatibility.internal.TestUtil.awaitSameView;
 import static org.jgroups.compatibility.internal.TestUtil.awaitView;
 
 import org.jgroups.compatibility.internal.JGroupsClusterExtension;
-import org.jgroups.compatibility.internal.Ring;
+import org.jgroups.compatibility.internal.dataset.Ring;
 import org.jgroups.compatibility.queries.ProtocolAttribute;
 
 import java.time.Duration;

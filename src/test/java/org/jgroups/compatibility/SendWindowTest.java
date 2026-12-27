@@ -5,6 +5,7 @@ import static org.awaitility.Awaitility.await;
 
 import org.jgroups.compatibility.internal.EnabledIfProtocol;
 import org.jgroups.compatibility.internal.JGroupsClusterExtension;
+import org.jgroups.compatibility.internal.dataset.Transfer;
 import org.jgroups.compatibility.queries.ProtocolAttribute;
 import org.jgroups.protocols.NAKACK4;
 import org.jgroups.protocols.UNICAST4;
@@ -18,7 +19,7 @@ import org.junit.jupiter.api.condition.EnabledOnOs;
 import org.junit.jupiter.api.condition.OS;
 import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.EnumSource;
 
 /**
  * Verifies that the bounded send windows of {@code NAKACK4} and {@code UNICAST4} work between JGroups versions.
@@ -32,9 +33,15 @@ import org.junit.jupiter.params.provider.ValueSource;
  * the sender proceeds.
  * </p>
  * <p>
- * The cluster has two nodes, one on the version given by {@code -Djgroups.cluster.from} and one on the version given
- * by {@code -Djgroups.cluster.to}. Every test runs with each node as the sender. Pausing a process needs Unix signals,
- * so the tests run only on Unix systems.
+ * {@code FRAG4} sits above {@code NAKACK4} and {@code UNICAST4}, so every fragment takes a slot of the window. A
+ * fragmented {@link Transfer} has more fragments per message than the window has slots, so the window fills in the
+ * middle of a message. The receiver then holds part of a message until the sender gets room again.
+ * </p>
+ * <p>
+ * The cluster has three nodes. Index 0 runs the version given by {@code -Djgroups.cluster.from}, index 1 the version
+ * given by {@code -Djgroups.cluster.to}, and the two of them send to each other in both directions. Index 2 runs the
+ * older version and only receives multicasts, as a member that keeps up while another one is slow. Pausing a process
+ * needs Unix signals, so the tests run only on Unix systems.
  * </p>
  *
  * @author José Bolina
@@ -45,33 +52,41 @@ import org.junit.jupiter.params.provider.ValueSource;
 final class SendWindowTest {
 
     // Small enough that a few sends fill the window.
-    private static final String CAPACITY = "64";
-    private static final int PAYLOAD_SIZE = 100;
+    // Fewer slots than the fragments of a fragmented transfer.
+    // So the sender always blocks in the middle of such a message.
+    // Receivers then acknowledge every message, because the acknowledgement threshold defaults to a quarter of this.
+    private static final String CAPACITY = "4";
+    private static final int FRAGMENT_SIZE = 4_000;
     // Well past the window, so the sender blocks while the receiver is paused.
-    private static final int MESSAGES = 200;
+    private static final int MESSAGES = 50;
+    // Receives every multicast and is never paused.
+    private static final int BYSTANDER = 2;
     private static final Duration BLOCK_TIMEOUT = Duration.ofSeconds(10);
     private static final Duration DELIVERY_TIMEOUT = Duration.ofSeconds(15);
     // Grows when a sender starts to wait for room in its window.
     private static final JGroupsQuery<Long> MULTICAST_BLOCKINGS = ProtocolAttribute.number("num_blockings", "NAKACK4");
     private static final JGroupsQuery<Long> UNICAST_BLOCKINGS = ProtocolAttribute.number("num_blockings", "UNICAST4");
+    private static final JGroupsQuery<Long> FRAGMENTS_RECEIVED = ProtocolAttribute.number("number_of_received_fragments", "FRAG4");
 
     @RegisterExtension
     static final JGroupsClusterExtension CLUSTER = new JGroupsClusterExtension(() ->
             JGroupsClusterBuilder.configuration(JGroupsConfiguration.asDefault(JGroupsConfiguration.DEFAULT_STACK)
                             .property("jgroups.nakack4.capacity", CAPACITY)
-                            .property("jgroups.unicast4.capacity", CAPACITY))
+                            .property("jgroups.unicast4.capacity", CAPACITY)
+                            .property("jgroups.frag4.frag_size", String.valueOf(FRAGMENT_SIZE)))
                     .version(JGroupsVersion.from())
                     .size(1)
                     .build());
 
     /**
-     * Adds and starts a node on the newer version, so that index 0 runs the older version and index 1 the newer.
+     * Adds and starts a node on the newer version at index 1 and a node on the older version at index 2.
      *
      * @param cluster the cluster started on the older release, with one node.
      */
     @BeforeAll
-    static void addNode(JGroupsClusterDriver cluster) {
+    static void addNodes(JGroupsClusterDriver cluster) {
         cluster.add(JGroupsVersion.to()).start();
+        cluster.add(JGroupsVersion.from()).start();
     }
 
     /**
@@ -80,21 +95,29 @@ final class SendWindowTest {
      * The receiver is paused, so it acknowledges nothing. The sender fills its {@code NAKACK4} window and blocks. Once
      * the receiver resumes, it delivers and acknowledges every message, and the sender sends the rest.
      * </p>
+     * <p>
+     * A message leaves the multicast window only once every member acknowledged it, so the one slow member blocks the
+     * sender even though the bystander keeps up. The bystander still receives every message.
+     * </p>
      *
-     * @param senderIndex the index of the sender, the other node receives.
-     * @param cluster     the cluster with one node on each version.
+     * @param transfer the sender, the receiver and the payload size.
+     * @param cluster  the cluster with the two transfer nodes and the bystander.
      * @throws AssertionError            if the sender finished while the receiver was paused.
-     * @throws ConditionTimeoutException if the sender does not block, or the receiver does not get every message in
-     *                                   time.
+     * @throws ConditionTimeoutException if the sender does not block, or the receiver does not get every message and
+     *                                   fragment in time.
      */
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    void testMulticastSenderBlocksOnFullWindow(int senderIndex, JGroupsClusterDriver cluster) {
-        JGroupsNodeDriver sender = cluster.node(senderIndex);
-        JGroupsNodeDriver receiver = cluster.node(1 - senderIndex);
+    @EnumSource(Transfer.class)
+    void testMulticastSenderBlocksOnFullWindow(Transfer transfer, JGroupsClusterDriver cluster) {
+        JGroupsNodeDriver sender = transfer.sender(cluster);
+        JGroupsNodeDriver receiver = transfer.receiver(cluster);
+        JGroupsNodeDriver bystander = cluster.node(BYSTANDER);
+        int payloadSize = transfer.payloadSize();
 
         // The cluster lives through every test, so all counts are compared with their values before.
         long receivedBefore = receiver.received(sender.index());
+        long fragmentsBefore = receiver.query(FRAGMENTS_RECEIVED);
+        long bystanderReceivedBefore = bystander.received(sender.index());
         long blockingsBefore = sender.query(MULTICAST_BLOCKINGS);
 
         // Freeze the receiver.
@@ -105,7 +128,7 @@ final class SendWindowTest {
             // The sends block once the window is full, so they run on another thread.
             sending = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < MESSAGES; i++) {
-                    sender.multicast(PAYLOAD_SIZE);
+                    sender.multicast(payloadSize);
                 }
             });
 
@@ -126,10 +149,17 @@ final class SendWindowTest {
         assertThat(sending)
                 .as("multicasts of %s after %s resumed", sender, receiver)
                 .succeedsWithin(DELIVERY_TIMEOUT);
-        await().atMost(DELIVERY_TIMEOUT).untilAsserted(() ->
-                assertThat(receiver.received(sender.index()))
-                        .as("messages %s received from %s", receiver, sender)
-                        .isEqualTo(receivedBefore + MESSAGES));
+        await().atMost(DELIVERY_TIMEOUT).untilAsserted(() -> {
+            assertThat(receiver.received(sender.index()))
+                    .as("messages %s received from %s", receiver, sender)
+                    .isEqualTo(receivedBefore + MESSAGES);
+            assertThat(receiver.query(FRAGMENTS_RECEIVED))
+                    .as("FRAG4 fragments %s received", receiver)
+                    .isEqualTo(fragmentsBefore + (long) transfer.fragments(FRAGMENT_SIZE) * MESSAGES);
+            assertThat(bystander.received(sender.index()))
+                    .as("messages %s received from %s", bystander, sender)
+                    .isEqualTo(bystanderReceivedBefore + MESSAGES);
+        });
     }
 
     /**
@@ -140,20 +170,22 @@ final class SendWindowTest {
      * the rest.
      * </p>
      *
-     * @param senderIndex the index of the sender, the other node receives.
-     * @param cluster     the cluster with one node on each version.
+     * @param transfer the sender, the receiver and the payload size.
+     * @param cluster  the cluster with one node on each version.
      * @throws AssertionError            if the sender finished while the receiver was paused.
-     * @throws ConditionTimeoutException if the sender does not block, or the receiver does not get every message in
-     *                                   time.
+     * @throws ConditionTimeoutException if the sender does not block, or the receiver does not get every message and
+     *                                   fragment in time.
      */
     @ParameterizedTest
-    @ValueSource(ints = {0, 1})
-    void testUnicastSenderBlocksOnFullWindow(int senderIndex, JGroupsClusterDriver cluster) {
-        JGroupsNodeDriver sender = cluster.node(senderIndex);
-        JGroupsNodeDriver receiver = cluster.node(1 - senderIndex);
+    @EnumSource(Transfer.class)
+    void testUnicastSenderBlocksOnFullWindow(Transfer transfer, JGroupsClusterDriver cluster) {
+        JGroupsNodeDriver sender = transfer.sender(cluster);
+        JGroupsNodeDriver receiver = transfer.receiver(cluster);
+        int payloadSize = transfer.payloadSize();
 
         // The cluster lives through every test, so all counts are compared with their values before.
         long receivedBefore = receiver.received(sender.index());
+        long fragmentsBefore = receiver.query(FRAGMENTS_RECEIVED);
         long blockingsBefore = sender.query(UNICAST_BLOCKINGS);
 
         // Freeze the receiver.
@@ -164,7 +196,7 @@ final class SendWindowTest {
             // The sends block once the window is full, so they run on another thread.
             sending = CompletableFuture.runAsync(() -> {
                 for (int i = 0; i < MESSAGES; i++) {
-                    sender.send(receiver.index(), PAYLOAD_SIZE);
+                    sender.send(receiver.index(), payloadSize);
                 }
             });
 
@@ -185,9 +217,13 @@ final class SendWindowTest {
         assertThat(sending)
                 .as("unicasts of %s after %s resumed", sender, receiver)
                 .succeedsWithin(DELIVERY_TIMEOUT);
-        await().atMost(DELIVERY_TIMEOUT).untilAsserted(() ->
-                assertThat(receiver.received(sender.index()))
-                        .as("messages %s received from %s", receiver, sender)
-                        .isEqualTo(receivedBefore + MESSAGES));
+        await().atMost(DELIVERY_TIMEOUT).untilAsserted(() -> {
+            assertThat(receiver.received(sender.index()))
+                    .as("messages %s received from %s", receiver, sender)
+                    .isEqualTo(receivedBefore + MESSAGES);
+            assertThat(receiver.query(FRAGMENTS_RECEIVED))
+                    .as("FRAG4 fragments %s received", receiver)
+                    .isEqualTo(fragmentsBefore + (long) transfer.fragments(FRAGMENT_SIZE) * MESSAGES);
+        });
     }
 }
