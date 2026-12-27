@@ -189,15 +189,10 @@ final class ForkedNode implements JGroupsNodeDriver {
 
     @Override
     public JGroupsView view() {
-        String[] view = requireRunning().view();
-        if (view.length == 0)
+        JGroupsView view = execute(JGroupsView.current());
+        if (view == null)
             throw new IllegalStateException(this + " has no view");
-
-        List<JGroupsView.Member> members = new ArrayList<>();
-        for (int i = 1; i < view.length; i++) {
-            members.add(new JGroupsView.Member(cluster.indexOf(view[i]), view[i]));
-        }
-        return new JGroupsView(Integer.parseInt(view[0]), members.getFirst(), members);
+        return view;
     }
 
     @Override

@@ -86,14 +86,6 @@ final class NodeAgent {
         void connect(String cluster) throws Exception;
 
         /**
-         * Returns the view currently installed on the node.
-         *
-         * @return the view id followed by the logical names of the members in view order; empty if the node has no
-         * view yet.
-         */
-        String[] view();
-
-        /**
          * Sends one message to every member of the cluster.
          * <p>
          * Multicasts are numbered in the order this node sends them, also when several threads send at once.
@@ -196,22 +188,6 @@ final class NodeAgent {
             // Registered before connecting, so queries can read the protocols from the node's first view on.
             JmxConfigurator.registerChannel(channel, ManagementFactory.getPlatformMBeanServer(), JGroupsQuery.JMX_DOMAIN, cluster, true);
             channel.connect(cluster);
-        }
-
-        @Override
-        public String[] view() {
-            View view = channel.getView();
-            if (view == null)
-                return new String[0];
-
-            // One call returns id and members together.
-            String[] result = new String[view.size() + 1];
-            result[0] = String.valueOf(view.getViewId().getId());
-            int i = 1;
-            for (Address member : view.getMembers()) {
-                result[i++] = String.valueOf(member);
-            }
-            return result;
         }
 
         @Override
