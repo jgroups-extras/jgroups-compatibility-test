@@ -44,8 +44,7 @@ Every version under test, `from` and `to`, is 5.5.0 or later. Patch and minor re
 compatible with each other.
 
 The harness compiles against the pom's JGroups version, so the compiler does not guard node-side code.
-Everything that runs inside a node (`NodeAgent`, `HarnessPayload`, `JGroupsView`, `operations`, the stack files) must
-only use API and protocol attributes present in 5.5.0.
+Everything that runs inside a node must only use API and protocol attributes present in 5.5.0.
 
 ## Conventions
 - Never use `var`.

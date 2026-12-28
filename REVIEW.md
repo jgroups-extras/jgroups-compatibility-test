@@ -10,9 +10,8 @@ from running on a version it claims to run on. Style, naming and refactoring sug
   - relaxed assertions, approximate counts where the test needs exact ones, and checks that only look at one node;
   - timeouts or exceptions that are swallowed, logged or retried until the test passes;
   - failures detected from log output instead of state and behaviour.
-- **Node-side API.** Code that runs inside a node (`NodeAgent`, `HarnessPayload`, `JGroupsView`, `operations`, the stack
-  files in `stacks/`) must work on 5.5.0. The compiler only sees the pom's JGroups version, so check every JGroups class,
-  method and protocol attribute used there against 5.5.0.
+- **Node-side API.** Code that runs inside a node must work on 5.5.0. The compiler only sees the pom's JGroups version,
+  so check every JGroups class, method and protocol attribute used there against 5.5.0.
 - **One JGroups per node.** A node's classpath holds exactly one JGroups version. Flag changes that could put the
   harness's own JGroups dependency on a node, or resolve a version spec to a different jar than the one named.
 - **Node lifecycle.** Every forked node is stopped when a test ends, also on failure. Flag leaked processes,
@@ -33,4 +32,4 @@ If everything you found is a Nit, lead the summary with "No blocking issues."
 ## Do not report
 - Anything checkstyle already enforces (`etc/checkstyle.xml`).
 - Older JGroups API used on purpose in node-side code because the newer API is missing in 5.5.0.
-- Fixed ports and sequential test classes. They are deliberate.
+- Fixed port blocks per surefire fork. They are deliberate.
