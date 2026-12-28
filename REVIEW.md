@@ -9,7 +9,8 @@ from running on a version it claims to run on. Style, naming and refactoring sug
 - **Hiding a break.** A red result must never turn green by accident. Flag:
   - relaxed assertions, approximate counts where the test needs exact ones, and checks that only look at one node;
   - timeouts or exceptions that are swallowed, logged or retried until the test passes;
-  - failures detected from log output instead of state and behaviour.
+  - failures detected from log output instead of state and behaviour;
+  - a `KnownBreak` without a real issue, or with a release other than the one that made the change.
 - **Node-side API.** Code that runs inside a node must work on 5.5.0. The compiler only sees the pom's JGroups version,
   so check every JGroups class, method and protocol attribute used there against 5.5.0.
 - **One JGroups per node.** A node's classpath holds exactly one JGroups version. Flag changes that could put the

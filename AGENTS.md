@@ -61,6 +61,10 @@ Everything that runs inside a node must only use API and protocol attributes pre
 - A test of behaviour that only some stacks have is annotated `@EnabledIfProtocol` with the protocols it needs, and is
   skipped on other stacks. Its cluster runs on `JGroupsConfiguration.asDefault(JGroupsConfiguration.DEFAULT_STACK)`,
   or on the stack the annotation names.
+- A known break is an accepted difference between versions, and is a constant of `KnownBreak` with the release
+  that made the change, a reason and an issue. A test that the break makes fail is annotated `@SkipOnKnownBreak`
+  with it. Any other check that must accept the difference asks the constant's `applies()`. Never relax a check
+  instead.
 - A test class gets its cluster from a `static` `JGroupsClusterExtension` field, built by a lambda written in the test
   class, because `JGroupsClusterBuilder.build()` names the cluster and its log directory after its caller.
 - Javadoc always in block form: the first sentence says what, the following `<p>` blocks say why and give the
