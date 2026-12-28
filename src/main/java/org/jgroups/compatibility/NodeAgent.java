@@ -8,7 +8,9 @@ import org.jgroups.Receiver;
 import org.jgroups.Version;
 import org.jgroups.View;
 import org.jgroups.jmx.JmxConfigurator;
+import org.jgroups.util.ExtendedUUID;
 import org.jgroups.util.NameCache;
+import org.jgroups.util.UUID;
 
 import java.lang.management.ManagementFactory;
 import java.util.Map;
@@ -51,6 +53,12 @@ final class NodeAgent {
                 parent.onExit().thenRun(() -> Runtime.getRuntime().halt(1)));
 
         System.out.println("Starting JGroups remote agent at version: " + Version.printVersion());
+
+        // The harness identifies members by their logical name, so an address with keys must print only the name.
+        // A `UUID` with the same bits as an `ExtendedUUID` prints the name alone, like any plain address.
+        ExtendedUUID.setPrintFunction(address ->
+                // Make sure to use JGroups' `UUID` class here, not Java's.
+                new UUID(address.getMostSignificantBits(), address.getLeastSignificantBits()).toString());
 
         Node node = new Node(args[0]);
         ManagementFactory.getPlatformMBeanServer()
@@ -361,6 +369,7 @@ final class NodeAgent {
             }
 
             // A joiner is not in the view yet, but discovery already cached its name.
+            // FIXME: Use something and do not consume NameCache from JGroups.
             for (Map.Entry<Address, String> entry : NameCache.getContents().entrySet()) {
                 if (Objects.equals(name, entry.getValue()))
                     return entry.getKey();
