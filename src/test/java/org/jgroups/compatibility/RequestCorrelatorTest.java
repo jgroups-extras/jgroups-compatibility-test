@@ -1,7 +1,7 @@
 package org.jgroups.compatibility;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.jgroups.compatibility.internal.TestUtil.awaitSameView;
+import static org.jgroups.compatibility.internal.TestUtil.awaitView;
 
 import org.jgroups.compatibility.internal.JGroupsClusterExtension;
 import org.jgroups.compatibility.internal.dataset.Caller;
@@ -63,7 +63,8 @@ final class RequestCorrelatorTest {
      * gives every node an address with keys and a handler that answers requests with a correlator header.
      *
      * @param cluster the cluster started on the older release, with one node.
-     * @throws org.awaitility.core.ConditionTimeoutException if the nodes do not agree on a view after rejoining.
+     * @throws org.awaitility.core.ConditionTimeoutException if the nodes that rejoined do not agree on a view with all
+     *                                                       of them, in the order they rejoined.
      */
     @BeforeAll
     static void addNodes(JGroupsClusterDriver cluster) {
@@ -71,13 +72,22 @@ final class RequestCorrelatorTest {
         cluster.add(JGroupsVersion.from()).start();
         cluster.add(JGroupsVersion.to()).start();
 
+        // A node that rejoins a running cluster can miss the coordinator and start a cluster of its own, which only a
+        // merge heals. So every node leaves before any rejoins, the coordinator last.
+        String name = null;
+        for (int i = cluster.size() - 1; i >= 0; i--) {
+            JGroupsNodeDriver node = cluster.node(i);
+            name = node.execute(ExtendedAddress.leave(keys(node)));
+        }
+
+        // The nodes rejoin one at a time, as they start, and each joins the cluster the nodes before it formed.
         List<JGroupsNodeDriver> members = new ArrayList<>();
         for (int i = 0; i < cluster.size(); i++) {
             JGroupsNodeDriver node = cluster.node(i);
-            node.execute(ExtendedAddress.install(keys(node)));
+            node.execute(ExtendedAddress.rejoin(name));
             members.add(node);
+            awaitView(members, VIEW_TIMEOUT);
         }
-        awaitSameView(members, VIEW_TIMEOUT);
         for (JGroupsNodeDriver member : members) {
             member.execute(Echo.install());
         }

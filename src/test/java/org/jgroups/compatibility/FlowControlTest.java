@@ -69,6 +69,7 @@ final class FlowControlTest {
     private static final JGroupsQuery<Long> MULTICAST_BLOCKINGS = ProtocolAttribute.number("number_of_blockings", "MFC");
     private static final JGroupsQuery<Long> MULTICAST_CREDIT_REQUESTS_SENT = ProtocolAttribute.number("num_credit_requests_sent", "MFC");
     private static final JGroupsQuery<Long> MULTICAST_CREDIT_REQUESTS_RECEIVED = ProtocolAttribute.number("num_credit_requests_received", "MFC");
+    private static final JGroupsQuery<Long> MULTICAST_CREDIT_RESPONSES_SENT = ProtocolAttribute.number("num_credit_responses_sent", "MFC");
     private static final JGroupsQuery<Long> UNICAST_BLOCKINGS = ProtocolAttribute.number("number_of_blockings", "UFC");
     private static final JGroupsQuery<Long> UNICAST_CREDIT_REQUESTS_SENT = ProtocolAttribute.number("num_credit_requests_sent", "UFC");
     private static final JGroupsQuery<Long> UNICAST_CREDIT_REQUESTS_RECEIVED = ProtocolAttribute.number("num_credit_requests_received", "UFC");
@@ -106,16 +107,22 @@ final class FlowControlTest {
      * </p>
      * <p>
      * {@code MFC} sends a multicast only while every member has credits for it, so the one slow member blocks the
-     * sender even though the bystander keeps up. The bystander replenishes as it receives, so the sender asks only the
-     * slow member for credits.
+     * sender even though the bystander keeps up. The bystander gets every multicast all the same.
+     * </p>
+     * <p>
+     * The test does not check which members the sender asks for credits. A blocked sender asks every member whose
+     * credits are below {@code min_credits}, itself included, and the bystander is below them whenever its
+     * {@code REPLENISH} is on its way, so whether it is asked depends on timing alone. Whoever was asked, every
+     * request the sender sent must reach its target and be read there as a credit request, so the requests the three
+     * nodes received add up to those the sender sent.
      * </p>
      *
      * @param transfer the sender, the receiver and the payload size.
      * @param cluster  the cluster with the two transfer nodes and the bystander.
-     * @throws AssertionError            if the sender finished while the receiver was paused, did not block, or asked
-     *                                   the bystander for credits.
-     * @throws ConditionTimeoutException if the sender asks for no credits, or the receiver does not get every message,
-     *                                   fragment and credit request in time.
+     * @throws AssertionError            if the sender finished while the receiver was paused, or did not block.
+     * @throws ConditionTimeoutException if the sender asks for no credits, the receiver does not get every message,
+     *                                   fragment and credit request in time, the bystander sends no credits, or the
+     *                                   requests received do not add up to the requests sent.
      */
     @ParameterizedTest
     @EnumSource(Transfer.class)
@@ -130,9 +137,11 @@ final class FlowControlTest {
         long blockingsBefore = sender.query(MULTICAST_BLOCKINGS);
         long requestsSentBefore = sender.query(MULTICAST_CREDIT_REQUESTS_SENT);
         long requestsReceivedBefore = receiver.query(MULTICAST_CREDIT_REQUESTS_RECEIVED);
+        long senderRequestsReceivedBefore = sender.query(MULTICAST_CREDIT_REQUESTS_RECEIVED);
         JGroupsNodeDriver bystander = cluster.node(BYSTANDER);
         long bystanderReceivedBefore = bystander.received(sender.index());
         long bystanderRequestsBefore = bystander.query(MULTICAST_CREDIT_REQUESTS_RECEIVED);
+        long bystanderCreditsSentBefore = bystander.query(MULTICAST_CREDIT_RESPONSES_SENT);
 
         // Freeze the receiver.
         // It neither delivers nor sends credits.
@@ -176,14 +185,21 @@ final class FlowControlTest {
             assertThat(bystander.received(sender.index()))
                     .as("messages %s received from %s", bystander, sender)
                     .isEqualTo(bystanderReceivedBefore + MESSAGES);
+            // The bystander receives many times its credits, so it must give the sender credits back.
+            assertThat(bystander.query(MULTICAST_CREDIT_RESPONSES_SENT))
+                    .as("MFC credits sent by %s", bystander)
+                    .isGreaterThan(bystanderCreditsSentBefore);
+            // The sends are done, so the sender sends no more requests, and each one it sent arrives at its target.
+            long requestsReceived = (receiver.query(MULTICAST_CREDIT_REQUESTS_RECEIVED) - requestsReceivedBefore)
+                    + (bystander.query(MULTICAST_CREDIT_REQUESTS_RECEIVED) - bystanderRequestsBefore)
+                    + (sender.query(MULTICAST_CREDIT_REQUESTS_RECEIVED) - senderRequestsReceivedBefore);
+            assertThat(requestsReceived)
+                    .as("MFC credit requests received by %s, %s and %s", receiver, bystander, sender)
+                    .isEqualTo(sender.query(MULTICAST_CREDIT_REQUESTS_SENT) - requestsSentBefore);
         });
         assertThat(sender.query(MULTICAST_BLOCKINGS))
                 .as("MFC blockings of %s", sender)
                 .isGreaterThan(blockingsBefore);
-        // The bystander always had credits left, so the sender never asked it.
-        assertThat(bystander.query(MULTICAST_CREDIT_REQUESTS_RECEIVED))
-                .as("MFC credit requests received by %s", bystander)
-                .isEqualTo(bystanderRequestsBefore);
     }
 
     /**

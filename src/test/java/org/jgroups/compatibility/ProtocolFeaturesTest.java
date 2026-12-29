@@ -60,11 +60,13 @@ final class ProtocolFeaturesTest {
         breaks.put(new Feature("org.jgroups.protocols.TCP_NIO2", Feature.Kind.OPERATION, "clearConnections()", "void"), KnownBreak.CLEAR_CONNECTIONS);
 
         // Every transport can be configured with `PerDestinationBundler`, so each one has the attribute.
+        // From 5.5.4 on, the transports inherit the bundler from `TPConfig`, which then reports the attribute.
         List<String> transports = List.of(
                 "org.jgroups.protocols.SHARED_LOOPBACK",
                 "org.jgroups.protocols.SimpleTCP",
                 "org.jgroups.protocols.TCP",
                 "org.jgroups.protocols.TCP_NIO2",
+                "org.jgroups.protocols.TPConfig",
                 "org.jgroups.protocols.TUNNEL",
                 "org.jgroups.protocols.UDP",
                 "org.jgroups.util.MockTransport");
