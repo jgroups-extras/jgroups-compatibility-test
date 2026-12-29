@@ -18,7 +18,7 @@
     <maven.compiler.release>25</maven.compiler.release>
 
     <!-- Dependencies versions -->
-    <jgroups.version>5.5.8.Final</jgroups.version>
+    <jgroups.version>5.5.9.Final</jgroups.version>
     <log4j.version>2.26.1</log4j.version>
     <junit.version>6.2.0-M1</junit.version>
     <assertj.version>3.27.7</assertj.version>
