@@ -79,6 +79,22 @@ public final class JGroupsVersion {
     }
 
     /**
+     * Returns whether this version and another are of the same stream, the same major and minor.
+     * <p>
+     * Versions of one stream, such as 5.5.0 and 5.5.8, must keep every feature, and only a new stream may remove one.
+     * A snapshot or a jar counts as its release, so {@code 5.5.9.Final-SNAPSHOT} is of the 5.5 stream.
+     * </p>
+     *
+     * @param other the version to compare with.
+     * @return {@code true} if both versions have the same major and minor.
+     * @throws IllegalArgumentException if either has no major.minor.micro.
+     */
+    public boolean isSameStream(JGroupsVersion other) {
+        // The micro is left out of the comparison.
+        return Arrays.equals(numbers(name), 0, 2, numbers(other.name), 0, 2);
+    }
+
+    /**
      * Returns the major, minor and micro of a version, to compare versions in order.
      *
      * @param version a version or the name of one, e.g. {@code 5.5.7}, {@code 5.5.8.Final} or

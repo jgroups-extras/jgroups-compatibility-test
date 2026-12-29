@@ -18,6 +18,15 @@ import org.jgroups.compatibility.JGroupsVersion;
  * @since 1.0
  */
 public enum KnownBreak {
+    CLEAR_CONNECTIONS("5.5.3",
+            """
+          The JMX operation `clearConnections()` of `TCP` and `TCP_NIO2` is replaced by `clearConnections(boolean), which JMX does not show.
+          """, "https://issues.redhat.com/browse/JGRP-2974"),
+
+    PER_DESTINATION_BUNDLER_MESSAGES("5.5.6",
+    """
+           The JMX attribute `msgs_available` of `PerDestinationBundler`, an `AtomicInteger` is renamed to `messages_available` and becomes an int.
+           """, "https://redhat.atlassian.net/browse/JGRP-3008"),
     ;
 
     private final String since;
